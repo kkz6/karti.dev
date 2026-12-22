@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AssetBrowser } from './AssetBrowser';
 
@@ -9,10 +10,7 @@ interface AssetManagerProps {
 /**
  * Get path from URL query parameter
  */
-const getPathFromUrl = (): string => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('path') || '/';
-};
+const getPathFromUrl = (url: string): string | null => new URL(url, 'http://localhost').searchParams.get('path');
 
 /**
  * Update URL query parameter without page reload
@@ -28,15 +26,16 @@ const updateUrlPath = (path: string): void => {
 };
 
 export const AssetManager: React.FC<AssetManagerProps> = ({ container = null, path = null }) => {
+    const { url } = usePage();
     const [selectedAssets, setSelectedAssets] = useState<string[]>([]);
     // Initialize from URL query param, fallback to prop, then default to '/'
-    const [activePath, setActivePath] = useState<string>(() => getPathFromUrl() || path || '/');
+    const [activePath, setActivePath] = useState<string>(() => getPathFromUrl(url) || path || '/');
     const [activeContainer, setActiveContainer] = useState<string | null>(container);
 
     // Listen for browser back/forward navigation
     useEffect(() => {
         const handlePopState = () => {
-            const urlPath = getPathFromUrl();
+            const urlPath = getPathFromUrl(window.location.href) || '/';
             setActivePath(urlPath);
             setSelectedAssets([]);
         };

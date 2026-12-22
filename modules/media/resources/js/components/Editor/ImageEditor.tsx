@@ -213,9 +213,10 @@ export const ImageEditor: React.FC<ImageEditorProps> = ({ asset, isOpen, onClose
         setImageLoading(true);
         setImageFailed(false);
         setEditorError('');
-        setOriginalImageUrl(asset.url);
+        const source = asset.preview || asset.url;
+        setOriginalImageUrl(source);
 
-        Promise.all([processor.loadImage(asset.url), cropperImageRef.current?.$ready()])
+        Promise.all([processor.loadImage(source), cropperImageRef.current?.$ready()])
             .then(() => {
                 if (!active) return;
                 centerImage();
@@ -457,14 +458,14 @@ export const ImageEditor: React.FC<ImageEditorProps> = ({ asset, isOpen, onClose
             // Reload the filter processor with the new image
             if (filterProcessorRef.current) {
                 // Add cache buster to force reload
-                const cacheBustedUrl = `${newAsset.url}?t=${Date.now()}`;
+                const cacheBustedUrl = `${newAsset.preview || newAsset.url}?t=${Date.now()}`;
                 await filterProcessorRef.current.loadImage(cacheBustedUrl);
                 setOriginalImageUrl(cacheBustedUrl);
             }
 
             // Update cropper image source with cache buster
             if (cropperImage) {
-                const cacheBustedUrl = `${newAsset.url}?t=${Date.now()}`;
+                const cacheBustedUrl = `${newAsset.preview || newAsset.url}?t=${Date.now()}`;
                 cropperImage.$image.src = cacheBustedUrl;
                 setTimeout(() => centerImage(), 100);
             }
@@ -769,7 +770,7 @@ export const ImageEditor: React.FC<ImageEditorProps> = ({ asset, isOpen, onClose
                                             key: `image-${asset.id}-${loadAttempt}`,
                                             ref: cropperImageRef,
                                             crossorigin: 'anonymous',
-                                            src: asset.url,
+                                            src: asset.preview || asset.url,
                                             alt: asset.filename,
                                             rotatable: 'true',
                                             scalable: 'true',

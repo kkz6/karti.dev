@@ -29,6 +29,11 @@
     width: 100%;
 }
 
+/* Cropper measures its transforms synchronously, including with reduced motion enabled. */
+.image-editor-dialog cropper-image {
+    transition-property: none;
+}
+
 .image-editor-dialog cropper-canvas[disabled] {
     pointer-events: none;
 }

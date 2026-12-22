@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { MediaAsset } from '../../types/media';
 import { SimpleAssetsField } from './SimpleAssetsField';
 
 // Example 1: Basic usage with state
 export function BasicAssetFieldExample() {
-    const [assets, setAssets] = useState<MediaAsset[]>([]);
+    const [assets, setAssets] = useState<string[]>([]);
 
     return (
         <div className="space-y-4">
@@ -27,15 +26,7 @@ export function BasicAssetFieldExample() {
 
             <div className="mt-4">
                 <p className="text-sm text-gray-600">Selected assets: {assets.length}</p>
-                {assets.length > 0 && (
-                    <pre className="mt-2 rounded bg-gray-100 p-2 text-xs">
-                        {JSON.stringify(
-                            assets.map((a) => ({ id: a.id, filename: a.filename })),
-                            null,
-                            2,
-                        )}
-                    </pre>
-                )}
+                {assets.length > 0 && <pre className="mt-2 rounded bg-gray-100 p-2 text-xs">{JSON.stringify(assets, null, 2)}</pre>}
             </div>
         </div>
     );
@@ -43,7 +34,7 @@ export function BasicAssetFieldExample() {
 
 // Example 2: Single asset field (avatar/logo)
 export function SingleAssetFieldExample() {
-    const [avatar, setAvatar] = useState<MediaAsset | null>(null);
+    const [avatar, setAvatar] = useState<string | null>(null);
 
     return (
         <div className="space-y-4">
@@ -65,12 +56,7 @@ export function SingleAssetFieldExample() {
 
             {avatar && (
                 <div className="mt-4">
-                    <p className="text-sm text-gray-600">Selected avatar: {avatar.filename}</p>
-                    <img
-                        src={avatar.thumbnail_url || avatar.url}
-                        alt={avatar.title || avatar.filename}
-                        className="mt-2 h-20 w-20 rounded-full object-cover"
-                    />
+                    <p className="text-sm text-gray-600">Selected avatar ID: {avatar}</p>
                 </div>
             )}
         </div>
@@ -80,8 +66,8 @@ export function SingleAssetFieldExample() {
 // Example 3: Using with React Hook Form
 interface FormData {
     title: string;
-    images: MediaAsset[];
-    featured_image: MediaAsset | null;
+    images: string[];
+    featured_image: string | null;
 }
 
 export function ReactHookFormExample() {
@@ -168,7 +154,7 @@ export function ReactHookFormExample() {
             <div className="mt-6 rounded-md bg-gray-50 p-4">
                 <h3 className="mb-2 font-medium">Form State:</h3>
                 <div className="space-y-1 text-sm">
-                    <p>Featured Image: {watchedFeatured?.filename || 'None'}</p>
+                    <p>Featured Image: {watchedFeatured || 'None'}</p>
                     <p>Gallery Images: {watchedImages?.length || 0} selected</p>
                 </div>
             </div>
@@ -178,7 +164,7 @@ export function ReactHookFormExample() {
 
 // Example 4: List view mode
 export function ListViewExample() {
-    const [documents, setDocuments] = useState<MediaAsset[]>([]);
+    const [documents, setDocuments] = useState<string[]>([]);
 
     return (
         <div className="space-y-4">

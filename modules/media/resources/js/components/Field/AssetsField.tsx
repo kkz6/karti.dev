@@ -3,17 +3,18 @@ import { FormControl, FormItem, FormLabel, FormMessage } from '@shared/component
 import { cn } from '@shared/lib/utils';
 import { FolderOpen, Upload, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { MediaService } from '../../services/MediaService';
 import { AssetFieldProps, AssetUpload, DisplayMode } from '../../types/asset-field';
 import { MediaAsset } from '../../types/media';
-import { AssetFieldLoading } from './AssetFieldLoading';
 import { Selector } from '../UI/Selector';
 import { Uploader, UploaderRef } from '../Upload/Uploader';
 import { Uploads } from '../Upload/Uploads';
+import { AssetDropOverlay } from './AssetDropOverlay';
+import { AssetFieldLoading } from './AssetFieldLoading';
 import { AssetFieldRow } from './AssetFieldRow';
 import { AssetFieldTile } from './AssetFieldTile';
-import { AssetDropOverlay } from './AssetDropOverlay';
 
-export function AssetsField({ name, data = [], config = {}, required = false, readOnly = false, onChange, onError }: AssetFieldProps) {
+export function AssetsField({ name, data = [], config = {}, required = false, readOnly = false, onChange, onError }: AssetFieldProps<MediaAsset>) {
     const rootRef = useRef<HTMLDivElement>(null);
     const assetContainerRef = useRef<HTMLDivElement | HTMLTableSectionElement>(null);
     const uploaderRef = useRef<UploaderRef>(null);
@@ -36,46 +37,38 @@ export function AssetsField({ name, data = [], config = {}, required = false, re
     const expanded = assets.length > 0;
     const canEdit = config.canEdit ?? true;
 
-    // Load assets from data
-    const loadAssets = useCallback(
-        async (assetData: MediaAsset[]) => {
-            if (!assetData || !assetData.length) {
-                setAssets([]);
-                setLoading(false);
-                return;
-            }
+    useEffect(() => {
+        if (data.every((asset): asset is MediaAsset => typeof asset === 'object' && 'url' in asset)) {
+            setAssets(data);
+            setLoading(false);
+            return;
+        }
+        let active = true;
+        setLoading(true);
+        const ids = data.map((asset) => (typeof asset === 'object' ? asset.id : asset));
+        new MediaService()
+            .getAssetsByIds(ids)
+            .then((loaded) => {
+                if (active) setAssets(loaded);
+            })
+            .catch(() => {
+                if (active) onError?.('Unable to load assets');
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [data, onError]);
 
-            try {
-                setLoading(true);
-                // If assets already have full data, use them directly
-                if (assetData[0] && typeof assetData[0] === 'object' && 'url' in assetData[0]) {
-                    setAssets(assetData);
-                } else {
-                    // For now, we'll assume asset data is already in the correct format
-                    // TODO: Implement proper asset loading by IDs when the API supports it
-                    console.warn('Asset loading by IDs not yet implemented');
-                    setAssets([]);
-                }
-            } catch (error) {
-                console.error('Error loading assets:', error);
-                onError?.('Unable to load assets');
-                setAssets([]);
-            } finally {
-                setLoading(false);
-            }
+    const changeAssets = useCallback(
+        (next: MediaAsset[]) => {
+            setAssets(next);
+            onChange(next);
         },
-        [onError],
+        [onChange],
     );
-
-    // Initialize assets
-    useEffect(() => {
-        loadAssets(data);
-    }, [data, loadAssets]);
-
-    // Update parent when assets change
-    useEffect(() => {
-        onChange(assets);
-    }, [assets, onChange]);
 
     // Drag & drop handlers
     const handleDragOver = useCallback(
@@ -93,24 +86,30 @@ export function AssetsField({ name, data = [], config = {}, required = false, re
         setDraggingFile(false);
     }, []);
 
-    const handleDrop = useCallback((e: React.DragEvent) => {
-        e.preventDefault();
-        setDraggingFile(false);
+    const handleDrop = useCallback(
+        (e: React.DragEvent) => {
+            e.preventDefault();
+            setDraggingFile(false);
 
-        if (readOnly || showSelector || !containerSpecified) return;
+            if (readOnly || showSelector || !containerSpecified) return;
 
-        const files = e.dataTransfer.files;
-        if (files.length > 0 && uploaderRef.current) {
-            Array.from(files).forEach((file) => {
-                uploaderRef.current?.upload(file);
-            });
-        }
-    }, [readOnly, showSelector, containerSpecified]);
+            const files = e.dataTransfer.files;
+            if (files.length > 0 && uploaderRef.current) {
+                Array.from(files).forEach((file) => {
+                    uploaderRef.current?.upload(file);
+                });
+            }
+        },
+        [readOnly, showSelector, containerSpecified],
+    );
 
     // Asset management handlers
-    const handleAssetRemove = useCallback((asset: MediaAsset) => {
-        setAssets((prev) => prev.filter((a) => a.id !== asset.id));
-    }, []);
+    const handleAssetRemove = useCallback(
+        (asset: MediaAsset) => {
+            changeAssets(assets.filter((a) => a.id !== asset.id));
+        },
+        [assets, changeAssets],
+    );
 
     const handleAssetEdit = useCallback((asset: MediaAsset) => {
         // TODO: Implement asset editing modal
@@ -127,13 +126,15 @@ export function AssetsField({ name, data = [], config = {}, required = false, re
     }, []);
 
     const handleAssetsSelected = useCallback(
-        (selections: string[]) => {
-            // TODO: Convert asset IDs to MediaAsset objects
-            // For now, we'll just close the selector
-            console.log('Selected asset IDs:', selections);
-            closeSelector();
+        async (selections: string[]) => {
+            try {
+                changeAssets(selections.length ? await new MediaService().getAssetsByIds(selections) : []);
+                closeSelector();
+            } catch {
+                onError?.('Unable to load the selected assets');
+            }
         },
-        [closeSelector],
+        [changeAssets, closeSelector, onError],
     );
 
     // Upload handlers
@@ -141,9 +142,12 @@ export function AssetsField({ name, data = [], config = {}, required = false, re
         uploaderRef.current?.browse();
     }, []);
 
-    const handleUploadComplete = useCallback((asset: MediaAsset) => {
-        setAssets((prev) => [...prev, asset]);
-    }, []);
+    const handleUploadComplete = useCallback(
+        (asset: MediaAsset) => {
+            changeAssets([...assets, asset]);
+        },
+        [assets, changeAssets],
+    );
 
     const handleUploadsUpdated = useCallback((newUploads: AssetUpload[]) => {
         setUploads(newUploads);
@@ -169,7 +173,7 @@ export function AssetsField({ name, data = [], config = {}, required = false, re
             <FormControl>
                 <div
                     ref={rootRef}
-                    className={cn('assets-fieldtype relative isolate border-input bg-background rounded-lg border', {
+                    className={cn('assets-fieldtype border-input bg-background relative isolate rounded-lg border', {
                         'max-files-reached': maxFilesReached,
                         empty: !assets.length,
                         solo: soloAsset,
