@@ -14,14 +14,14 @@ test('trash clauses survive URL serialization without a value', () => {
     assert.deepEqual(filterQuery({ clause: 'is_false', value: null }), { clause: 'is_false', value: null });
 });
 
-test('both table renderers use the normal filters menu without view tabs, including empty results', () => {
-    for (const file of ['Table.tsx', 'TableComponent.tsx']) {
-        const source = readFileSync(new URL('../../table/resources/js/' + file, import.meta.url), 'utf8');
-        assert.match(source, /!resource.hasFilters && resource.emptyState/);
-        assert.match(source, /<TableToolbar/);
-        assert.doesNotMatch(source, /FilterLinks|filterLinks|trashFilter|Show active or trashed items/);
-        assert.match(source, /resource.filters.filter\(\(filter\) => state.filters\[filter.attribute\]\?\.enabled\)/);
-    }
+test('both table entry points use the normal filters menu without view tabs, including empty results', () => {
+    const entry = readFileSync(new URL('../../table/resources/js/Table.tsx', import.meta.url), 'utf8');
+    assert.match(entry, /export \{ default \} from '\.\/TableComponent'/);
+    const source = readFileSync(new URL('../../table/resources/js/TableComponent.tsx', import.meta.url), 'utf8');
+    assert.match(source, /!resource.hasFilters && resource.emptyState/);
+    assert.match(source, /<TableToolbar/);
+    assert.doesNotMatch(source, /FilterLinks|filterLinks|trashFilter|Show active or trashed items/);
+    assert.match(source, /resource.filters.filter\(\(filter\) => state.filters\[filter.attribute\]\?\.enabled\)/);
     const toolbar = readFileSync(new URL('../../table/resources/js/TableToolbar.tsx', import.meta.url), 'utf8');
     assert.match(toolbar, /<AddFilterDropdown state=\{table.state.filters\} filters=\{availableFilters\} onAdd=\{table.addFilter\}/);
     assert.match(toolbar, /const managed = new Set\(tabs.flatMap/);

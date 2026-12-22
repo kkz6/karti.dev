@@ -133,7 +133,7 @@ export default function Settings({
                                     }}
                                     onChange={(assets) => {
                                         const asset = assets[0];
-                                        form.setData('logo_media_id', asset ? Number(typeof asset === 'string' ? asset : asset.id) : null);
+                                        form.setData('logo_media_id', asset ? Number(asset) : null);
                                         setLogoError('');
                                     }}
                                     onError={(error) => setLogoError(error)}
@@ -198,7 +198,7 @@ export default function Settings({
                                     }}
                                     onChange={(assets) => {
                                         const asset = assets[0];
-                                        form.setData('signature_media_id', asset ? Number(typeof asset === 'string' ? asset : asset.id) : null);
+                                        form.setData('signature_media_id', asset ? Number(asset) : null);
                                         setSignatureError('');
                                     }}
                                     onError={(error) => setSignatureError(error)}

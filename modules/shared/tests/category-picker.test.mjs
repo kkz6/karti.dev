@@ -6,7 +6,7 @@ const root = new URL('../../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 
 test('all category entry forms use inline creation with the correct category store', () => {
-    for (const path of ['modules/tools/resources/js/pages/create.tsx', 'modules/tools/resources/js/pages/edit.tsx']) {
+    for (const path of ['modules/tools/resources/js/components/ToolForm.tsx']) {
         assert.match(read(path), /<CategoryPicker/);
         assert.match(read(path), /createUrl=\{route\('admin.tool-categories.store'\)\}/);
     }
