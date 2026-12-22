@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Tables;
 
 use Illuminate\Contracts\Database\Eloquent\Builder;
@@ -9,6 +11,7 @@ use Modules\Table\Action;
 use Modules\Table\Columns;
 use Modules\Table\Filters;
 use Modules\Table\Filters\Clause;
+use Modules\Table\Tab;
 use Modules\Table\Table;
 
 class Customers extends Table
@@ -32,7 +35,7 @@ class Customers extends Table
             Columns\TextColumn::make('primaryContact.email', 'Billing email')->searchable(),
             Columns\TextColumn::make('phone', 'Phone')->searchable(),
             Columns\TextColumn::make('billing_country', 'Country'),
-            Columns\BadgeColumn::make('archived_at', 'Status')->mapAs(fn ($date) => $date ? 'Archived' : 'Active')->variant(fn ($date) => $date ? 'muted' : 'success'),
+            Columns\BadgeColumn::make('archived_at', 'Status')->variant(fn ($date) => $date ? 'muted' : 'success')->mapAs(fn ($date) => $date ? 'Archived' : 'Active'),
             Columns\DateColumn::make('created_at', 'Created')->sortable(),
             Columns\ActionColumn::new(),
         ];
@@ -61,10 +64,17 @@ class Customers extends Table
     public function tabs(): array
     {
         return [
-            \Modules\Table\Tab::make('all', 'All')->filters(['archived_at'=>null])->icon('layout-grid')->countUsing(fn (Builder $q) => $q->count()),
-            \Modules\Table\Tab::make('active', 'Active')->filters(['archived_at'=>'active'])->icon('circle-check')->tone('success')->countUsing(fn (Builder $q) => $q->whereNull('archived_at')->count()),
-            \Modules\Table\Tab::make('archived', 'Archived')->filters(['archived_at'=>'archived'])->icon('archive')->countUsing(fn (Builder $q) => $q->whereNotNull('archived_at')->count()),
+            Tab::make('all', 'All')->filters(['archived_at'=>null])->icon('layout-grid'),
+            Tab::make('active', 'Active')->filters(['archived_at'=>'active'])->icon('circle-check')->tone('success'),
+            Tab::make('archived', 'Archived')->filters(['archived_at'=>'archived'])->icon('archive'),
         ];
+    }
+
+    protected function tabCounts(Builder $query): array
+    {
+        $counts = $query->toBase()->select([])->selectRaw('COUNT(*) AS total, COUNT(archived_at) AS archived')->first();
+
+        return ['all' => (int) $counts->total, 'active' => $counts->total - $counts->archived, 'archived' => (int) $counts->archived];
     }
 
     public function actions(): array
