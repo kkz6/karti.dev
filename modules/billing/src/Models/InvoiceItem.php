@@ -18,6 +18,7 @@ class InvoiceItem extends Model
         return ['service_id' => 'integer', 'quantity' => 'decimal:4', 'rate' => 'decimal:4'];
     }
 
+    /** @return HasMany<InvoiceItemTax, $this> */
     public function taxes(): HasMany
     {
         return $this->hasMany(InvoiceItemTax::class)->orderBy('id');

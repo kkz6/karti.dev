@@ -18,6 +18,7 @@ class CreditAllocation extends Model
         return ['amount_minor'=>'integer', 'invoice_id'=>'integer', 'credit_note_id'=>'integer', 'reversed_at'=>'datetime'];
     }
 
+    /** @return BelongsTo<CreditNote, $this> */
     public function creditNote(): BelongsTo
     {
         return $this->belongsTo(CreditNote::class);

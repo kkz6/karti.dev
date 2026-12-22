@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Modules\Billing\Actions\QueueInvoiceDelivery;
+use Modules\Billing\Enums\DeliveryState;
 use Modules\Billing\Jobs\DeliverInvoice;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Models\InvoiceDelivery;
@@ -23,14 +24,11 @@ class InvoiceDeliveryController extends BaseController
 
         // Use the worker's atomic claim so simultaneous requests cannot send twice.
         // Never reset or resend a terminal attempt.
-        if ($delivery->state === 'queued') {
+        if ($delivery->deliveryState() === DeliveryState::Queued) {
             (new DeliverInvoice($delivery->id))->handle($configuration);
         }
 
-        return response()->json(['delivery' => $delivery->fresh()->only([
-            'id', 'recipients', 'subject', 'kind', 'channel', 'provider', 'state', 'error',
-            'created_at', 'sent_at', 'provider_reference', 'actor_name',
-        ])]);
+        return response()->json(['delivery' => $delivery->fresh()->only(InvoiceDelivery::HISTORY_FIELDS)]);
     }
 
     public function __invoke(Request $request, Invoice $invoice, QueueInvoiceDelivery $action): RedirectResponse

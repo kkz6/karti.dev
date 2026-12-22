@@ -3,7 +3,7 @@
 namespace Modules\Billing\Services;
 
 use Illuminate\Support\Facades\DB;
-use Modules\Billing\Actions\ManagePayments;
+use Modules\Billing\Actions\RecordPayment;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Models\OnlineCheckout;
 use Modules\Billing\Models\Payment;
@@ -53,7 +53,7 @@ class ReconcileProviderPayment
                     return 'needs_review';
                 }
                 try {
-                    app(ManagePayments::class)->record($invoice, ['version'=>$invoice->version, 'request_key'=>$checkout->request_key, 'amount'=>InvoiceCalculator::money((string) $checkout->expected_minor, $invoice->currency_precision), 'currency'=>$checkout->currency, 'payment_date'=>now(app(\Modules\Billing\Settings\BillingSettings::class)->timezone)->format('Y-m-d'), 'method'=>$provider, 'provider'=>$provider, 'provider_payment_id'=>$paymentId], null, true);
+                    app(RecordPayment::class)->handle($invoice, ['version'=>$invoice->version, 'request_key'=>$checkout->request_key, 'amount'=>InvoiceCalculator::money((string) $checkout->expected_minor, $invoice->currency_precision), 'currency'=>$checkout->currency, 'payment_date'=>now(app(\Modules\Billing\Settings\BillingSettings::class)->timezone)->format('Y-m-d'), 'method'=>$provider, 'provider'=>$provider, 'provider_payment_id'=>$paymentId], actor: null, verifiedOnline: true);
                 } catch (\Illuminate\Validation\ValidationException|\Symfony\Component\HttpKernel\Exception\HttpException $e) {
                     $checkout->update(['state'=>'needs_review', 'payment_id'=>$paymentId, 'error'=>'Payment was verified but could not be applied. Review the current invoice balance and lifecycle.']);
 

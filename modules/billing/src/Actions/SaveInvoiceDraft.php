@@ -4,6 +4,7 @@ namespace Modules\Billing\Actions;
 
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Modules\Billing\Enums\InvoiceStatus;
 use Modules\Billing\Models\Customer;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Services\InvoiceCalculator;
@@ -34,7 +35,7 @@ class SaveInvoiceDraft
                 $invoice->$field = $totals[$field];
             }
             $invoice->customer_name = $invoice->customer_snapshot['display_name'];
-            $invoice->status        = 'draft';
+            $invoice->status        = InvoiceStatus::Draft->value;
             $invoice->version       = $invoice->exists ? $invoice->version + 1 : 1;
             $invoice->save();
             // Recreate children atomically. Client keys survive and identify the saved line snapshots.

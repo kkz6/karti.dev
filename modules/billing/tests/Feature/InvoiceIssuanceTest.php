@@ -208,11 +208,11 @@ test('cancellation retains the number and cannot be undone or used on a draft', 
 test('cancellation requires a reason and blocks active payments', function () {
     $invoice = issueForTest($this->invoice);
     $this->postJson(route('admin.invoices.cancel', $invoice), ['version' => $invoice->version, 'reason' => ' '])->assertUnprocessable()->assertJsonValidationErrors('reason');
-    $payment = app(\Modules\Billing\Actions\ManagePayments::class)->record($invoice, ['version' => $invoice->version, 'request_key' => (string) \Illuminate\Support\Str::uuid(), 'amount' => '100', 'currency' => 'INR', 'payment_date' => '2026-10-10', 'method' => 'cash'], $this->admin);
+    $payment = app(\Modules\Billing\Actions\RecordPayment::class)->handle($invoice, ['version' => $invoice->version, 'request_key' => (string) \Illuminate\Support\Str::uuid(), 'amount' => '100', 'currency' => 'INR', 'payment_date' => '2026-10-10', 'method' => 'cash'], $this->admin);
     $invoice->refresh();
     $this->post(route('admin.invoices.cancel', $invoice), ['version' => $invoice->version, 'reason' => 'Requested cancellation'])->assertSessionHasErrors('reason');
     expect($invoice->fresh()->status)->toBe('issued');
-    app(\Modules\Billing\Actions\ManagePayments::class)->reverse($payment, ['version' => $invoice->version, 'reason' => 'Test reversal'], $this->admin);
+    app(\Modules\Billing\Actions\ReversePayment::class)->handle($payment, ['version' => $invoice->version, 'reason' => 'Test reversal'], $this->admin);
     $invoice->refresh();
     $this->post(route('admin.invoices.cancel', $invoice), ['version' => $invoice->version, 'reason' => 'Requested cancellation'])->assertSessionHasNoErrors();
 });

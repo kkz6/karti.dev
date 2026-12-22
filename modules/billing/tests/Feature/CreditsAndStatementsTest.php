@@ -5,7 +5,7 @@ use Illuminate\Support\Str;
 use Modules\Auth\Models\User;
 use Modules\Billing\Actions\IssueInvoice;
 use Modules\Billing\Actions\ManageCreditNotes;
-use Modules\Billing\Actions\ManagePayments;
+use Modules\Billing\Actions\RecordPayment;
 use Modules\Billing\Actions\SaveInvoiceDraft;
 use Modules\Billing\Models\CreditNote;
 use Modules\Billing\Models\Customer;
@@ -91,7 +91,7 @@ test('refund records are bounded idempotent reversible and keep cash payments di
 test('statement opening closing and credit allocations reconcile without subtracting a credit twice', function () {
     $note=creditTestIssue('50');
     app(ManageCreditNotes::class)->allocate($note, $this->invoice, ['amount'=>'50', 'request_key'=>(string) Str::uuid()], $this->admin);
-    app(ManagePayments::class)->record($this->invoice->fresh(), ['version'=>$this->invoice->fresh()->version, 'request_key'=>(string) Str::uuid(), 'amount'=>'68', 'currency'=>'INR', 'payment_date'=>'2026-10-10', 'method'=>'cash'], $this->admin);
+    app(RecordPayment::class)->handle($this->invoice->fresh(), ['version'=>$this->invoice->fresh()->version, 'request_key'=>(string) Str::uuid(), 'amount'=>'68', 'currency'=>'INR', 'payment_date'=>'2026-10-10', 'method'=>'cash'], $this->admin);
     $group=app(CustomerStatement::class)->data($this->customer, '2026-10-10', '2026-10-10')['groups'][0];
     expect($group)->toMatchArray(['opening'=>'118.00', 'closing'=>'0.00', 'credits'=>'118.00'])->and($group['entries'])->toHaveCount(2)->and(app(InvoiceBalance::class)->data($this->invoice->fresh())['state'])->toBe('settled');
     $this->get(route('admin.customers.statement', ['customer'=>$this->customer->id, 'from'=>'2026-10-10', 'to'=>'2026-10-10', 'format'=>'csv']))->assertOk();

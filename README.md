@@ -140,7 +140,11 @@ Laravel Debugbar is included as a development dependency and enabled only when `
 composer test
 
 # Run frontend regression tests
-node --experimental-strip-types --test modules/shared/tests/*.test.* modules/media/tests/*.test.*
+node --experimental-strip-types --test modules/shared/tests/*.test.* modules/media/tests/*.test.* modules/billing/tests/JavaScript/*.test.mjs
+
+# Check invoice PHP types and billing TypeScript
+composer test:types
+npm run types:billing
 
 # Type-check and build the frontend
 npm run types
@@ -153,6 +157,8 @@ composer test:lint
 The codebase is organized into domain modules under `modules/`. Each module owns its backend code, routes, database files, frontend pages, and tests where applicable. Shared application components live in the `shared` and `table` modules.
 
 ## Contributing
+
+Follow the [development conventions](AGENTS.md) for new code. CI checks formatting on changed sources, runs Larastan on the invoice code listed in `phpstan.neon.dist` and checks billing TypeScript against the full project. Expand the PHP paths as each area is brought under analysis.
 
 Issues and pull requests are welcome. Before submitting a change:
 

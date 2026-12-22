@@ -1,0 +1,29 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 5
+    paths:
+        - modules/billing/src/Enums
+        - modules/billing/src/ViewModels
+        - modules/billing/src/Actions/CancelInvoice.php
+        - modules/billing/src/Actions/IssueInvoice.php
+        - modules/billing/src/Actions/QueueInvoiceDelivery.php
+        - modules/billing/src/Actions/RecordPayment.php
+        - modules/billing/src/Actions/ReversePayment.php
+        - modules/billing/src/Actions/ReviseInvoice.php
+        - modules/billing/src/Actions/SaveInvoiceDraft.php
+        - modules/billing/src/Http/Controllers/InvoicesController.php
+        - modules/billing/src/Http/Controllers/InvoiceDeliveryController.php
+        - modules/billing/src/Http/Controllers/PaymentsController.php
+        - modules/billing/src/Jobs/DeliverInvoice.php
+        - modules/billing/src/Models
+        - modules/billing/src/Services/BillingDashboard.php
+        - modules/billing/src/Services/InvoiceBalance.php
+        - modules/billing/src/Services/InvoicePresentation.php
+        - modules/billing/src/Services/ReconcileProviderPayment.php
+        - modules/billing/src/Support/DeliveryTemplates.php
+        - modules/billing/src/Tables/Invoices.php
+    databaseMigrationsPath:
+        - database/migrations
+        - modules/*/database/migrations

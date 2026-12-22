@@ -1,4 +1,14 @@
-export type Settlement = { credited: string; state: string; paid: string; balance: string; overdue: boolean; can_receive: boolean };
+import type { InvoiceStatus } from './invoice-types';
+
+export type SettlementState = 'unpaid' | 'partial' | 'paid' | 'settled';
+export type Settlement = {
+    credited: string;
+    state: SettlementState | Exclude<InvoiceStatus, 'issued'>;
+    paid: string;
+    balance: string;
+    overdue: boolean;
+    can_receive: boolean;
+};
 export type PaymentData = {
     id: number;
     amount: string;
@@ -29,6 +39,14 @@ export type CustomerFinancials = {
         balance: string;
         overdue: string;
     }[];
-    invoices: { id: number; number: string; status: string; currency: string; total: string; due_date: string | null; settlement: Settlement }[];
+    invoices: {
+        id: number;
+        number: string;
+        status: InvoiceStatus;
+        currency: string;
+        total: string;
+        due_date: string | null;
+        settlement: Settlement;
+    }[];
     payments: PaymentData[] | null;
 };

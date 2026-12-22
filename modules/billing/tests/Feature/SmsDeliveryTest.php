@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Modules\Auth\Models\User;
-use Modules\Billing\Actions\ManagePayments;
 use Modules\Billing\Actions\QueueInvoiceDelivery;
+use Modules\Billing\Actions\RecordPayment;
 use Modules\Billing\Actions\SaveInvoiceDraft;
 use Modules\Billing\Jobs\DeliverInvoice;
 use Modules\Billing\Jobs\QueuePaymentReceipt;
@@ -129,8 +129,8 @@ test('reminders queue email and individual SMS attempts once including pre-due n
 test('new payments queue receipts once and reversed payments are not sent', function () {
     app(BillingAutomationSettings::class)->fill(['receipt_email' => true, 'receipt_sms' => true])->save();
     $input   = ['version' => $this->invoice->version, 'request_key' => (string) Str::uuid(), 'amount' => '50.00', 'currency' => 'INR', 'payment_date' => '2026-10-11', 'method' => 'bank_transfer'];
-    $payment = app(ManagePayments::class)->record($this->invoice, $input, $this->admin);
-    app(ManagePayments::class)->record($this->invoice, $input, $this->admin);
+    $payment = app(RecordPayment::class)->handle($this->invoice, $input, $this->admin);
+    app(RecordPayment::class)->handle($this->invoice, $input, $this->admin);
     Queue::assertPushed(QueuePaymentReceipt::class, 1);
     $job = new QueuePaymentReceipt($payment->id);
     $job->handle(app(InvoiceNotifications::class));

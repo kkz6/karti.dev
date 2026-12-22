@@ -5,6 +5,7 @@ namespace Modules\Billing\Actions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Auth\Models\User;
+use Modules\Billing\Enums\InvoiceStatus;
 use Modules\Billing\Jobs\DeliverInvoice;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Models\InvoiceDelivery;
@@ -36,7 +37,7 @@ class QueueInvoiceDelivery
         if ($existing = InvoiceDelivery::where('request_key', $input['request_key'])->first()) {
             return $match($existing);
         }
-        abort_unless($invoice->status === 'issued', 409, 'Only issued invoices can be sent.');
+        abort_unless($invoice->lifecycle() === InvoiceStatus::Issued, 409, 'Only issued invoices can be sent.');
         $settings = app(BillingDeliverySettings::class);
         if ($channel === 'sms' && ! $settings->sms_enabled) {
             throw ValidationException::withMessages(['channel' => 'Enable an SMS driver in Billing settings → Email & SMS first.']);
@@ -59,7 +60,7 @@ class QueueInvoiceDelivery
             if (($input['occurrence_key'] ?? null) && ($occurrence = InvoiceDelivery::where('occurrence_key', $input['occurrence_key'])->first())) {
                 return $occurrence;
             }
-            abort_unless($locked->status === 'issued', 409, 'Only issued invoices can be sent.');
+            abort_unless($locked->lifecycle() === InvoiceStatus::Issued, 409, 'Only issued invoices can be sent.');
             if ($locked->version !== $invoice->version) {
                 throw ValidationException::withMessages(['invoice' => 'The invoice changed. Refresh it before sending.']);
             }
@@ -81,7 +82,7 @@ class QueueInvoiceDelivery
                 'provider'         => $channel === 'sms' ? $settings->sms_provider : null, 'provider_payload' => $payload,
                 'pdf_path'         => $document['path'] ?? '', 'pdf_hash' => $document ? hash('sha256', $document['bytes']) : '', 'pdf_name' => $document['name'] ?? '',
                 'snapshot_version' => $locked->version, 'kind' => $kind, 'occurrence_key' => $input['occurrence_key'] ?? null,
-                'payment_id'       => $payment?->id, 'actor_id' => $actor?->id, 'actor_name' => $actor?->name ?? 'System', 'invoice_url' => $link['url'],
+                'payment_id'       => $payment?->id, 'actor_id' => $actor?->id, 'actor_name' => $actor->name ?? 'System', 'invoice_url' => $link['url'],
             ]);
             $locked->recordActivity($channel.'_queued', 'Invoice '.$channel.' queued for '.implode(', ', $recipients).'.', $actor);
             DeliverInvoice::dispatch($delivery->id)->afterCommit();

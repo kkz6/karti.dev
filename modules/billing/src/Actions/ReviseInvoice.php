@@ -7,6 +7,8 @@ use Brick\Math\BigInteger;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Modules\Billing\Enums\DeliveryState;
+use Modules\Billing\Enums\InvoiceStatus;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Services\BillingSnapshots;
@@ -23,9 +25,9 @@ class ReviseInvoice
                 DB::table('billing_invoices')->where('id', $invoice->id)->update(['version' => DB::raw('version')]);
             }
             $locked = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            abort_unless($locked->status === 'issued', 409, 'Only issued invoices can be revised.');
-            $pendingDeliveries = \Modules\Billing\Models\InvoiceDelivery::where('invoice_id', $locked->id)->whereIn('state', ['queued', 'sending'])->lockForUpdate()->get();
-            if ($pendingDeliveries->contains('state', 'sending')) {
+            abort_unless($locked->lifecycle() === InvoiceStatus::Issued, 409, 'Only issued invoices can be revised.');
+            $pendingDeliveries = \Modules\Billing\Models\InvoiceDelivery::where('invoice_id', $locked->id)->whereIn('state', [DeliveryState::Queued->value, DeliveryState::Sending->value])->lockForUpdate()->get();
+            if ($pendingDeliveries->contains('state', DeliveryState::Sending->value)) {
                 throw ValidationException::withMessages(['invoice' => 'A delivery is in progress. Wait for it to finish before editing this invoice.']);
             }
             $customer = app(ValidateDraftReferences::class)->check($data, $locked, true, true);
@@ -105,12 +107,12 @@ class ReviseInvoice
             }
             $locked->unsetRelation('items');
             $after = app(InvoicePresentation::class)->data($locked);
-            $locked->activities()->create(['event' => 'invoice_updated', 'description' => 'Invoice updated (version '.$locked->version.'). Total: '.$before['totals']['total'].' '.$before['currency'].' → '.$after['totals']['total'].' '.$locked->currency.'.', 'actor_id' => auth()->id(), 'actor_name' => auth()->user()?->name ?? 'System', 'created_at' => now(), 'changes' => ['before' => $before, 'after' => $after, 'payments' => $paymentChanges]]);
+            $locked->activities()->create(['event' => 'invoice_updated', 'description' => 'Invoice updated (version '.$locked->version.'). Total: '.$before['totals']['total'].' '.$before['currency'].' → '.$after['totals']['total'].' '.$locked->currency.'.', 'actor_id' => auth()->id(), 'actor_name' => auth()->user()->name ?? 'System', 'created_at' => now(), 'changes' => ['before' => $before, 'after' => $after, 'payments' => $paymentChanges]]);
             if ($paymentChanges !== []) {
                 $locked->recordActivity('payment_currency_corrected', 'Currency corrected from '.$before['currency'].' to '.$locked->currency.' for the invoice and '.count($paymentChanges).' recorded payment(s). Numeric amounts were preserved; no exchange conversion was applied.', auth()->user());
             }
             foreach ($pendingDeliveries as $delivery) {
-                $delivery->update(['state' => 'skipped', 'error' => 'The invoice changed before sending. Send the updated invoice explicitly.']);
+                $delivery->update(['state' => DeliveryState::Skipped->value, 'error' => 'The invoice changed before sending. Send the updated invoice explicitly.']);
             }
             if ($pendingDeliveries->isNotEmpty() && \Modules\Billing\Events\InvoiceDeliveryUpdated::enabled()) {
                 DB::afterCommit(fn () => rescue(fn () => \Modules\Billing\Events\InvoiceDeliveryUpdated::dispatch($locked->id), report: true));
