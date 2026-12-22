@@ -11,11 +11,13 @@ use Modules\Billing\Models\CreditAllocation;
 use Modules\Billing\Models\CreditNote;
 use Modules\Billing\Models\CreditRefund;
 use Modules\Billing\Models\Invoice;
+use Modules\Billing\Models\PaymentMethod;
 use Modules\Billing\Services\CreditBalance;
 use Modules\Billing\Services\CreditTaxAllocation;
 use Modules\Billing\Services\InvoiceBalance;
 use Modules\Billing\Services\InvoiceCalculator;
 use Modules\Billing\Settings\BillingSettings;
+use Modules\Billing\Support\PaymentMethods;
 
 class ManageCreditNotes
 {
@@ -70,9 +72,9 @@ class ManageCreditNotes
         }, 5);
     }
 
-    public function review(CreditNote $note): array
+    public function review(CreditNote $note, ?Invoice $source = null): array
     {
-        $source    =Invoice::findOrFail($note->invoice_id);
+        $source ??= Invoice::findOrFail($note->invoice_id);
         $allocation=app(CreditTaxAllocation::class)->calculate($source, $note->total_minor);
         $token     =hash_hmac('sha256', json_encode([$note->id, $note->version, $note->total_minor, $note->reason, $note->credit_date->format('Y-m-d'), $source->version, $allocation], JSON_THROW_ON_ERROR), config('app.key'));
 
@@ -88,7 +90,7 @@ class ManageCreditNotes
             if ($locked->status === 'issued') {
                 return $locked;
             }abort_unless($locked->status === 'draft' && $source->status === 'issued', 409, 'Only draft credits against an issued invoice can be issued.');
-            $review=$this->review($locked);
+            $review = $this->review($locked, $source);
             if ($locked->version !== (int) $data['version'] || ! hash_equals($review['token'], $data['review_token'])) {
                 throw ValidationException::withMessages(['review'=>'Credit budget changed. Reload the credit review.']);
             }
@@ -173,9 +175,9 @@ class ManageCreditNotes
                 throw ValidationException::withMessages(['amount'=>'Refund exceeds available credit.']);
             }$this->date($data['refund_date'], $note->credit_date->format('Y-m-d'));
             $method = isset($data['method'])
-                ? \Modules\Billing\Models\PaymentMethod::where('manual', true)->where('code', $data['method'])->lockForUpdate()->first()
-                : (\Modules\Billing\Models\PaymentMethod::where('name', $data['method_label'])->first() ?? \Modules\Billing\Support\PaymentMethods::resolve('imported', $data['method_label'], true));
-            if (! $method || (isset($data['method']) && ! in_array($data['method'], array_column(\Modules\Billing\Support\PaymentMethods::options(), 'value'), true))) {
+                ? PaymentMethod::where('manual', true)->where('code', $data['method'])->lockForUpdate()->first()
+                : (PaymentMethod::where('name', $data['method_label'])->first() ?? PaymentMethods::resolve('imported', $data['method_label'], true));
+            if (! $method || (isset($data['method']) && ! in_array($data['method'], array_column(PaymentMethods::options(), 'value'), true))) {
                 throw ValidationException::withMessages(['method' => 'Choose an enabled refund payment method.']);
             }
             $refund=CreditRefund::create(['payment_method_id'=>$method->id, 'credit_note_id'=>$note->id, 'amount_minor'=>$minor, 'currency'=>$note->currency, 'refund_date'=>$data['refund_date'], 'method_label'=>$data['method_label'], 'reference'=>$data['reference'] ?? null, 'reason'=>$data['reason'], 'request_key'=>$data['request_key'], 'actor_id'=>$actor->id, 'actor_name'=>$actor->name]);
