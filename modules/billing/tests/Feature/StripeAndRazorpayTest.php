@@ -1,6 +1,9 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -17,6 +20,7 @@ use Modules\Billing\Models\ProviderEvent;
 use Modules\Billing\Services\PaymentGatewayRegistry;
 use Modules\Billing\Services\ReconcileProviderPayment;
 use Modules\Billing\Settings\BillingProviderSettings;
+use Modules\BillingRazorpay\RazorpayPaymentProvider;
 
 uses(RefreshDatabase::class);
 beforeEach(function () {
@@ -31,7 +35,7 @@ beforeEach(function () {
 });
 function fakeInvoiceProviderResponses(array $responses): void
 {
-    Http::swap(new \Illuminate\Http\Client\Factory);
+    Http::swap(new Factory);
     Http::preventStrayRequests();
     Http::fake($responses);
 }
@@ -67,7 +71,9 @@ test('Stripe checkout uses exact minor amounts idempotency and verified callback
     $payload = ['id'=>'evt_example', 'type'=>'payment_intent.succeeded', 'data'=>['object'=>['id'=>'pi_example']]];
     signedInvoiceWebhook('stripe', $payload, false)->assertUnauthorized();
     signedInvoiceWebhook('stripe', $payload)->assertOk();
+    Queue::assertPushed(ProcessProviderEvent::class, 1);
     signedInvoiceWebhook('stripe', $payload)->assertOk();
+    Queue::assertPushed(ProcessProviderEvent::class, 1);
     expect(ProviderEvent::count())->toBe(1);
     (new ProcessProviderEvent(ProviderEvent::first()->id))->handle();
     (new ProcessProviderEvent(ProviderEvent::first()->id))->handle();
@@ -97,7 +103,7 @@ test('Razorpay recovers a lost create response and verifies payment belongs to t
         'api.razorpay.com/v1/payment_links?*'=> Http::sequence()->push(['payment_links'=>[]])->push(['payment_links'=>[$link]]),
         'api.razorpay.com/v1/payment_links'  => Http::response([], 500),
     ]);
-    $result = app(\Modules\BillingRazorpay\RazorpayPaymentProvider::class)->invoiceCheckout($checkout);
+    $result = app(RazorpayPaymentProvider::class)->invoiceCheckout($checkout);
     expect($result['session_id'])->toBe('plink_example');
     Http::assertSent(fn ($request) => $request->method() === 'POST' && $request['reference_id'] === $publicId && $request['amount'] === 10000 && $request['notify'] === ['email'=>false, 'sms'=>false]);
     $checkout->update(['session_id'=>$result['session_id'], 'state'=>'pending']);
@@ -109,6 +115,7 @@ test('Razorpay recovers a lost create response and verifies payment belongs to t
     $payload = ['event'=>'payment_link.paid', 'payload'=>['payment'=>['entity'=>['id'=>'pay_example']], 'payment_link'=>['entity'=>$paidLink]]];
     signedInvoiceWebhook('razorpay', $payload, false)->assertUnauthorized();
     signedInvoiceWebhook('razorpay', $payload)->assertOk();
+    Queue::assertPushed(ProcessProviderEvent::class, 1);
     (new ProcessProviderEvent(ProviderEvent::first()->id))->handle();
     expect($checkout->fresh()->state)->toBe('paid')->and(Payment::count())->toBe(1)->and(Payment::first()->provider)->toBe('razorpay');
     expect(app(ReconcileProviderPayment::class)->handle('pay_example', 'razorpay', $publicId))->toBe('processed');
@@ -128,3 +135,21 @@ test('customer invoice links open securely and only offer payment when configure
     $this->invoice->forceFill(['status'=>'cancelled'])->save();
     $this->get($link['url'])->assertNotFound();
 });
+
+test('provider-confirmed closure retires the old checkout without creating a second charge', function (string $gateway, string $session, array $response, string $expected): void {
+    enableInvoiceGateway($gateway);
+    $checkout = OnlineCheckout::create([
+        'provider'      => $gateway, 'invoice_id'=>$this->invoice->id, 'public_id'=>(string) Str::uuid(), 'request_key'=>(string) Str::uuid(),
+        'expected_minor'=> 10000, 'currency'=>'INR', 'invoice_url'=>'https://example.test', 'state'=>'pending', 'session_id'=>$session,
+    ]);
+
+    fakeInvoiceProviderResponses(['*/'.$session=>Http::response(['id'=>$session, ...$response])]);
+    $this->artisan('billing:reconcile-payments')->assertSuccessful();
+    expect($checkout->refresh()->state)->toBe($expected)->and(Payment::count())->toBe(0);
+    Http::assertSentCount(1);
+})->with([
+    ['stripe', 'cs_test_1', ['status'=>'expired', 'payment_status'=>'unpaid'], 'failed'],
+    ['stripe', 'cs_test_1', ['status'=>'open', 'payment_status'=>'unpaid'], 'pending'],
+    ['razorpay', 'plink_123', ['status'=>'cancelled', 'amount_paid'=>0], 'failed'],
+    ['razorpay', 'plink_123', ['status'=>'expired', 'amount_paid'=>100], 'pending'],
+]);

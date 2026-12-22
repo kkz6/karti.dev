@@ -1,10 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\BillingRazorpay;
 
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Modules\Billing\Contracts\CheckoutPaymentProvider;
+use Modules\Billing\Exceptions\CheckoutClosed;
 use Modules\Billing\Models\OnlineCheckout;
 use Modules\Billing\Services\PaymentGatewayRegistry;
 
@@ -70,16 +73,20 @@ class RazorpayPaymentProvider implements CheckoutPaymentProvider
     public function checkoutPaymentId(string $sessionId): ?string
     {
         $link = $this->link($sessionId);
-        if (($link['status'] ?? '') !== 'paid') {
+        if (in_array($link['status'] ?? null, ['expired', 'cancelled'], true)
+            && ($link['amount_paid'] ?? null) === 0 && empty($link['payments'])) {
+            throw new CheckoutClosed;
+        }
+        if (($link['status'] ?? '') === 'created' && ($link['amount_paid'] ?? 0) === 0 && empty($link['payments'])) {
             return null;
         }
         foreach ($link['payments'] ?? [] as $payment) {
-            if (($payment['status'] ?? '') === 'captured') {
-                return $payment['payment_id'] ?? null;
+            if (($payment['status'] ?? '') === 'captured' && ! empty($payment['payment_id'])) {
+                return $payment['payment_id'];
             }
         }
 
-        return null;
+        throw new \RuntimeException('The Razorpay link cannot be confirmed open for payment.');
     }
 
     public function payment(string $id): array

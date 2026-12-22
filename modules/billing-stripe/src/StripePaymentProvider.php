@@ -1,10 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\BillingStripe;
 
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Modules\Billing\Contracts\PaymentProvider;
+use Modules\Billing\Exceptions\CheckoutClosed;
 use Modules\Billing\Models\OnlineCheckout;
 use Modules\Billing\Services\PaymentGatewayRegistry;
 
@@ -58,6 +61,17 @@ class StripePaymentProvider implements PaymentProvider
         $session = $this->client()->get('/checkout/sessions/'.$sessionId)->throw()->json();
         $id      = $session['payment_intent'] ?? null;
 
-        return ($session['payment_status'] ?? '') === 'paid' && is_string($id) ? $id : null;
+        if (($session['status'] ?? null) === 'expired' && ($session['payment_status'] ?? null) === 'unpaid') {
+            throw new CheckoutClosed;
+        }
+
+        if (($session['payment_status'] ?? null) === 'paid' && is_string($id) && $id !== '') {
+            return $id;
+        }
+        if (($session['status'] ?? null) !== 'open' || ($session['payment_status'] ?? null) !== 'unpaid') {
+            throw new \RuntimeException('The Stripe session cannot be confirmed open for payment.');
+        }
+
+        return null;
     }
 }
