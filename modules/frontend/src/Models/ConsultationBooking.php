@@ -65,21 +65,6 @@ class ConsultationBooking extends Model
         return $this->status === 'confirmed';
     }
 
-    public function markConfirmed(?string $calcomBookingUid = null, ?array $calcomData = null): void
-    {
-        $this->update([
-            'status'             => 'confirmed',
-            'paid_at'            => now(),
-            'calcom_booking_uid' => $calcomBookingUid,
-            'calcom_data'        => $calcomData,
-        ]);
-    }
-
-    public function markExpired(): void
-    {
-        $this->update(['status' => 'expired']);
-    }
-
     public function markCancelled(): void
     {
         $this->update(['status' => 'cancelled']);

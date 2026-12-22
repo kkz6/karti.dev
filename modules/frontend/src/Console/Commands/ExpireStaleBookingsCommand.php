@@ -13,24 +13,16 @@ class ExpireStaleBookingsCommand extends Command
 
     protected $description = 'Expire pending consultation bookings older than 30 minutes';
 
-    public function handle(): void
+    public function handle(): int
     {
-        $stale = ConsultationBooking::pending()
+        $expired = ConsultationBooking::pending()
             ->whereNull('paid_at')
+            ->whereIn('fulfillment_state', ['unverified', 'pending'])
             ->where('created_at', '<', now()->subMinutes(30))
-            ->get();
+            ->update(['status' => 'expired']);
 
-        if ($stale->isEmpty()) {
-            $this->comment('No stale bookings found.');
+        $this->info("Expired {$expired} stale bookings.");
 
-            return;
-        }
-
-        $stale->each(function (ConsultationBooking $booking) {
-            $this->info("Expiring booking #{$booking->id} for {$booking->email}...");
-            $booking->markExpired();
-        });
-
-        $this->comment("Expired {$stale->count()} stale bookings.");
+        return self::SUCCESS;
     }
 }
