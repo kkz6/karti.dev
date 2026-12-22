@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
@@ -14,7 +16,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Cache::flush();
-    Analytics::swap(Mockery::mock(\Spatie\Analytics\Analytics::class));
+    Analytics::swap(Mockery::mock(Spatie\Analytics\Analytics::class));
     $this->travelTo(now('UTC')->setDate(2026, 9, 16)->setTime(12, 0, 5));
     config(['traffic.enabled' => true, 'traffic.routes' => ['traffic.test']]);
     Route::middleware('web')->get('/tracking-test', fn () => response('<h1>Test</h1>'))->name('traffic.test');
@@ -61,7 +63,7 @@ test('skips privacy opt outs bots prefetches and partial reloads', function (arr
     $this->withHeaders($headers)->get('/tracking-test')->assertOk();
     expect(PageView::count())->toBe(0);
 })->with([
-    [['DNT' => '1']], [['Sec-GPC' => '1']], [['Purpose' => 'prefetch']], [['Sec-Purpose' => 'prefetch;prerender']],
+    [['DNT' => '1']], [['Sec-GPC'                              => '1']], [['Purpose' => 'prefetch']], [['Sec-Purpose' => 'prefetch;prerender']],
     [['X-Inertia-Partial-Data' => 'articles']], [['User-Agent' => 'Googlebot/2.1 (+http://www.google.com/bot.html)']],
 ]);
 
@@ -96,17 +98,25 @@ test('unconfigured google reports are empty not fabricated', function () {
 test('google report uses date series and period totals and caches result', function () {
     config(['analytics.property_id' => 'test', 'analytics.service_account_credentials_json' => __FILE__]);
     Analytics::shouldReceive('fetchTotalVisitorsAndPageViews')->once()->withArgs(fn ($period, $limit) => $limit === 30)
-        ->andReturn(collect([['date' => '20260916', 'activeUsers' => 5, 'screenPageViews' => 10]]));
+        ->andReturn(collect([
+            ['date' => '20260916', 'activeUsers' => 5, 'screenPageViews' => 10],
+            ['date' => now()->subDays(2), 'activeUsers' => 4, 'screenPageViews' => 8],
+        ]));
     Analytics::shouldReceive('get')->once()->withArgs(fn ($period, $metrics) => count($metrics) === 4)
         ->andReturn(collect([['activeUsers' => 20, 'screenPageViews' => 50, 'averageSessionDuration' => 90, 'bounceRate' => 0.4]]));
     Analytics::shouldReceive('get')->once()->withArgs(fn ($period, $metrics) => $metrics === ['activeUsers'])
         ->andReturn(collect([['activeUsers' => 10]]));
     Analytics::shouldReceive('fetchMostVisitedPages')->once()->andReturn(collect());
-    Analytics::shouldReceive('fetchTopReferrers')->once()->andReturn(collect());
+    Analytics::shouldReceive('fetchTopReferrers')->once()->andReturn(collect([['pageReferrer' => '', 'screenPageViews' => 5]]));
     Analytics::shouldReceive('fetchTopCountries')->once()->andReturn(collect([['country' => 'India', 'screenPageViews' => 12]]));
     $report = app(GoogleAnalyticsReport::class)->get(30);
     expect($report['stats']['totalVisitors'])->toBe(20)->and($report['stats']['bounceRate'])->toBe(40.0)
-        ->and($report['topCountries'][0]['sessions'])->toBe(12);
+        ->and($report['topCountries'][0]['views'])->toBe(12)
+        ->and($report['topReferrers'][0])->toBe(['source' => 'Direct', 'views' => 5])
+        ->and($report['chartData'])->toHaveCount(30)
+        ->and($report['chartData'][27])->toBe(['date' => '2026-09-14', 'visitors' => 4, 'pageViews' => 8])
+        ->and($report['chartData'][28])->toBe(['date' => '2026-09-15', 'visitors' => 0, 'pageViews' => 0])
+        ->and($report['chartData'][29])->toBe(['date' => '2026-09-16', 'visitors' => 5, 'pageViews' => 10]);
     expect(app(GoogleAnalyticsReport::class)->get(30))->toBe($report);
 });
 
@@ -116,4 +126,19 @@ test('pruning retains only the configured traffic window', function () {
     $this->get('/tracking-test');
     $this->artisan('traffic:prune')->assertSuccessful();
     expect(PageView::count())->toBe(1);
+});
+
+test('a temporary analytics failure can be retried immediately and only the success is cached', function () {
+    config(['analytics.property_id' => 'retry', 'analytics.service_account_credentials_json' => __FILE__]);
+    Analytics::shouldReceive('fetchTotalVisitorsAndPageViews')->once()->andThrow(new RuntimeException('Unavailable'));
+    Analytics::shouldReceive('fetchTotalVisitorsAndPageViews')->once()->andReturn(collect());
+    Analytics::shouldReceive('get')->twice()->andReturn(collect());
+    Analytics::shouldReceive('fetchMostVisitedPages')->once()->andReturn(collect());
+    Analytics::shouldReceive('fetchTopReferrers')->once()->andReturn(collect());
+    Analytics::shouldReceive('fetchTopCountries')->once()->andReturn(collect());
+
+    $report = app(GoogleAnalyticsReport::class);
+    expect($report->get(7)['configured'])->toBeFalse()
+        ->and($report->get(7)['configured'])->toBeTrue()
+        ->and($report->get(7)['configured'])->toBeTrue();
 });

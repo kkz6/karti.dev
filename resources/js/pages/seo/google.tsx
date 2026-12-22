@@ -27,10 +27,10 @@ const breadcrumbs: BreadcrumbItem[] = [
 type TimeRange = '24h' | '7d' | '30d' | '90d';
 
 const timeRangeLabels: Record<TimeRange, string> = {
-    '24h': 'Last 24 hours',
+    '24h': 'Today',
     '7d': 'Last 7 days',
     '30d': 'Last 30 days',
-    '90d': 'Last 3 months',
+    '90d': 'Last 90 days',
 };
 
 interface ChartDataPoint {
@@ -55,12 +55,12 @@ interface MostVisitedPage {
 
 interface TopReferrer {
     source: string;
-    sessions: number;
+    views: number;
 }
 
 interface TopCountry {
     country: string;
-    sessions: number;
+    views: number;
 }
 
 interface AnalyticsData {
@@ -132,7 +132,7 @@ function VisitorsChart({ data, metric }: { data: ChartDataPoint[]; metric: 'visi
                     tick={{ fontSize: 11 }}
                     tickFormatter={(value) => {
                         const date = new Date(value);
-                        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                        return date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
                     }}
                 />
                 <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11 }} tickFormatter={(value) => value.toLocaleString()} width={50} />
@@ -142,6 +142,7 @@ function VisitorsChart({ data, metric }: { data: ChartDataPoint[]; metric: 'visi
                         <ChartTooltipContent
                             labelFormatter={(value) => {
                                 return new Date(value).toLocaleDateString('en-US', {
+                                    timeZone: 'UTC',
                                     weekday: 'long',
                                     month: 'short',
                                     day: 'numeric',
@@ -281,20 +282,19 @@ function getCountryFlag(country: string): string {
     return '🌍';
 }
 
-function CountriesList({ countries }: { countries: TopCountry[] }) {
+function CountriesList({ countries, total }: { countries: TopCountry[]; total: number }) {
     if (countries.length === 0) {
         return <div className="text-muted-foreground flex h-[200px] items-center justify-center text-sm">No data available</div>;
     }
 
-    const maxValue = Math.max(...countries.map((c) => c.sessions));
-    const total = countries.reduce((sum, c) => sum + c.sessions, 0);
+    const maxValue = Math.max(...countries.map((c) => c.views));
 
     return (
         <TooltipProvider delayDuration={100}>
             <div className="space-y-2">
                 {countries.map((country, index) => {
-                    const percentage = maxValue > 0 ? (country.sessions / maxValue) * 100 : 0;
-                    const sharePercent = total > 0 ? ((country.sessions / total) * 100).toFixed(1) : '0';
+                    const percentage = maxValue > 0 ? (country.views / maxValue) * 100 : 0;
+                    const sharePercent = total > 0 ? ((country.views / total) * 100).toFixed(1) : '0';
 
                     return (
                         <Tooltip key={index}>
@@ -306,7 +306,7 @@ function CountriesList({ countries }: { countries: TopCountry[] }) {
                                             <span className="truncate font-medium">{country.country}</span>
                                         </div>
                                         <div className="ml-2 flex shrink-0 items-center gap-2">
-                                            <span className="text-muted-foreground tabular-nums">{country.sessions.toLocaleString()}</span>
+                                            <span className="text-muted-foreground tabular-nums">{country.views.toLocaleString()}</span>
                                             <span className="text-muted-foreground/70 w-12 text-right text-xs tabular-nums">{sharePercent}%</span>
                                         </div>
                                     </div>
@@ -323,7 +323,7 @@ function CountriesList({ countries }: { countries: TopCountry[] }) {
                                 <div>
                                     <p className="font-medium">{country.country}</p>
                                     <p className="text-muted-foreground text-xs">
-                                        {country.sessions.toLocaleString()} page views ({sharePercent}% of total)
+                                        {country.views.toLocaleString()} page views ({sharePercent}% of total)
                                     </p>
                                 </div>
                             </TooltipContent>
@@ -366,7 +366,8 @@ function GoogleReport({ analytics, onRetry, isUpdating }: { analytics: Analytics
 
     const totalVisitors = analytics.stats.totalVisitors;
     const totalPageViews = analytics.stats.totalPageViews;
-    const avgPerDay = analytics.chartData.length > 0 ? Math.round(totalVisitors / analytics.chartData.length) : 0;
+    const dailyVisitors = analytics.chartData.reduce((sum, day) => sum + day.visitors, 0);
+    const avgPerDay = analytics.chartData.length > 0 ? Math.round(dailyVisitors / analytics.chartData.length) : 0;
 
     return (
         <div className="space-y-6">
@@ -374,7 +375,7 @@ function GoogleReport({ analytics, onRetry, isUpdating }: { analytics: Analytics
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
                 <MetricItem label="Visitors" value={totalVisitors} change={analytics.stats.visitorChange} />
                 <MetricItem label="Page Views" value={totalPageViews} />
-                <MetricItem label="Avg. / Day" value={avgPerDay} />
+                <MetricItem label="Avg. daily visitors" value={avgPerDay} />
                 <MetricItem
                     label="Bounce Rate"
                     value={analytics.stats.bounceRate ?? '—'}
@@ -451,12 +452,12 @@ function GoogleReport({ analytics, onRetry, isUpdating }: { analytics: Analytics
                             <TabsContent value="referrers" className="mt-0">
                                 <div className="text-muted-foreground mb-3 flex items-center justify-between gap-3 text-xs">
                                     <span>Source</span>
-                                    <span>Sessions</span>
+                                    <span>Page views</span>
                                 </div>
                                 <DataList
                                     items={analytics.topReferrers}
                                     labelKey="source"
-                                    valueKey="sessions"
+                                    valueKey="views"
                                     emptyMessage="No referrers recorded for this period."
                                 />
                             </TabsContent>
@@ -470,7 +471,7 @@ function GoogleReport({ analytics, onRetry, isUpdating }: { analytics: Analytics
                         <CardTitle className="text-sm font-medium">Countries</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <CountriesList countries={analytics.topCountries} />
+                        <CountriesList countries={analytics.topCountries} total={totalPageViews} />
                     </CardContent>
                 </Card>
             </div>

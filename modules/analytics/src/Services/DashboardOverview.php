@@ -1,7 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Analytics\Services;
 
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Modules\Analytics\Models\PageView;
 use Modules\Blog\Models\Article;
@@ -22,18 +26,14 @@ class DashboardOverview
         $currentStart  = $today->copy()->subDays($days - 1);
         $previousStart = $currentStart->copy()->subDays($days);
         $previousEnd   = $currentStart->copy()->subDay();
-        $traffic       = $this->trafficReport->get($days);
+        $traffic       = $this->trafficReport->get($days, includeBreakdowns: false);
         $previous      = PageView::query()
             ->whereBetween('viewed_on', [$previousStart->toDateString(), $previousEnd->toDateString()])
             ->selectRaw('COUNT(*) as views, COUNT(DISTINCT visitor_hash) as visitors')
-            ->first();
+            ->toBase()->first();
 
-        $newSubscribers      = NewsletterSubscriber::query()->where('created_at', '>=', $currentStart)->count();
-        $previousSubscribers = NewsletterSubscriber::query()
-            ->whereBetween('created_at', [$previousStart, $currentStart->copy()->subSecond()])
-            ->count();
-        $subscriberTotal = NewsletterSubscriber::query()->count();
-        $confirmedTotal  = NewsletterSubscriber::query()->whereNotNull('confirmed_at')->count();
+        $bookings = ConsultationBooking::query()->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+        $contacts = ContactSubmission::query()->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
 
         return [
             'period'  => ['days' => $days, 'label' => "Last {$days} days", 'timezone' => 'UTC'],
@@ -46,42 +46,57 @@ class DashboardOverview
                 'topPages'      => $this->topPages($currentStart->toDateString(), $today->toDateString()),
                 'enabled'       => $traffic['enabled'],
             ],
-            'newsletter' => [
-                'active'           => NewsletterSubscriber::active()->count(),
-                'newSubscribers'   => $newSubscribers,
-                'newTrend'         => $this->trend($newSubscribers, $previousSubscribers),
-                'pending'          => NewsletterSubscriber::query()->whereNull('confirmed_at')->whereNull('unsubscribed_at')->count(),
-                'unsubscribed'     => NewsletterSubscriber::query()->whereNotNull('unsubscribed_at')->count(),
-                'confirmationRate' => $subscriberTotal > 0 ? (int) round(($confirmedTotal / $subscriberTotal) * 100) : 0,
-            ],
-            'content' => [
-                'articles' => [
-                    'total'     => Article::query()->count(),
-                    'published' => Article::query()->published()->count(),
-                    'drafts'    => Article::query()->draft()->count(),
-                ],
-                'galleries' => [
-                    'total'     => Photo::query()->count(),
-                    'published' => Photo::query()->published()->count(),
-                    'drafts'    => Photo::query()->where('status', 'draft')->count(),
-                ],
-                'projects' => [
-                    'total'     => Project::query()->count(),
-                    'published' => Project::query()->published()->count(),
-                    'drafts'    => Project::query()->where('status', 'draft')->count(),
-                ],
-                'media' => Media::query()->whereIsOriginal()->count(),
+            'newsletter' => $this->newsletter($currentStart, $previousStart),
+            'content'    => [
+                'articles'  => $this->contentCounts(Article::query(), scheduled: true),
+                'galleries' => $this->contentCounts(Photo::query(), scheduled: true),
+                'projects'  => $this->contentCounts(Project::query(), scheduled: false),
+                'media'     => Media::query()->whereIsOriginal()->count(),
             ],
             'bookings' => [
-                'pending'   => ConsultationBooking::query()->pending()->count(),
-                'confirmed' => ConsultationBooking::query()->confirmed()->count(),
+                'pending'   => (int) $bookings->get('pending', 0),
+                'confirmed' => (int) $bookings->get('confirmed', 0),
             ],
             'contacts' => [
-                'new'  => ContactSubmission::query()->where('status', ContactSubmission::STATUS_NEW)->count(),
-                'open' => ContactSubmission::query()->open()->count(),
+                'new'  => (int) $contacts->get(ContactSubmission::STATUS_NEW, 0),
+                'open' => (int) $contacts->get(ContactSubmission::STATUS_NEW, 0) + (int) $contacts->get(ContactSubmission::STATUS_READ, 0),
             ],
             'recentContent' => $this->recentContent(),
         ];
+    }
+
+    private function newsletter(CarbonInterface $currentStart, CarbonInterface $previousStart): array
+    {
+        $counts = NewsletterSubscriber::query()
+            ->selectRaw('COUNT(*) as total, COUNT(confirmed_at) as confirmed, COUNT(unsubscribed_at) as unsubscribed')
+            ->selectRaw('COUNT(CASE WHEN confirmed_at IS NOT NULL AND unsubscribed_at IS NULL THEN 1 END) as active')
+            ->selectRaw('COUNT(CASE WHEN confirmed_at IS NULL AND unsubscribed_at IS NULL THEN 1 END) as pending')
+            ->selectRaw('COUNT(CASE WHEN created_at >= ? THEN 1 END) as recent', [$currentStart])
+            ->selectRaw('COUNT(CASE WHEN created_at >= ? AND created_at < ? THEN 1 END) as previous', [$previousStart, $currentStart])
+            ->toBase()->first();
+
+        return [
+            'active'           => (int) $counts->active,
+            'newSubscribers'   => (int) $counts->recent,
+            'newTrend'         => $this->trend((int) $counts->recent, (int) $counts->previous),
+            'pending'          => (int) $counts->pending,
+            'unsubscribed'     => (int) $counts->unsubscribed,
+            'confirmationRate' => $counts->total > 0 ? (int) round(($counts->confirmed / $counts->total) * 100) : 0,
+        ];
+    }
+
+    private function contentCounts(Builder $query, bool $scheduled): array
+    {
+        $counts = $query->selectRaw('COUNT(*) as total')
+            ->selectRaw('COUNT(CASE WHEN status = ? THEN 1 END) as drafts', ['draft'])
+            ->selectRaw(
+                $scheduled
+                    ? 'COUNT(CASE WHEN status = ? AND published_at <= ? THEN 1 END) as published'
+                    : 'COUNT(CASE WHEN status = ? THEN 1 END) as published',
+                $scheduled ? ['published', now()] : ['published']
+            )->toBase()->first();
+
+        return ['total' => (int) $counts->total, 'published' => (int) $counts->published, 'drafts' => (int) $counts->drafts];
     }
 
     private function trend(int $current, int $previous): array
@@ -103,10 +118,12 @@ class DashboardOverview
 
     private function recentContent(): array
     {
+        $columns = ['id', 'title', 'slug', 'status', 'updated_at'];
+
         return collect([
-            ...$this->recentEntries(Article::query()->latest('updated_at')->limit(5)->get(), 'Article', 'admin.blog.edit'),
-            ...$this->recentEntries(Photo::query()->latest('updated_at')->limit(5)->get(), 'Gallery', 'admin.photography.edit'),
-            ...$this->recentEntries(Project::query()->latest('updated_at')->limit(5)->get(), 'Project', 'admin.projects.edit'),
+            ...$this->recentEntries(Article::query()->latest('updated_at')->limit(5)->get($columns), 'Article', 'admin.blog.edit'),
+            ...$this->recentEntries(Photo::query()->latest('updated_at')->limit(5)->get($columns), 'Gallery', 'admin.photography.edit'),
+            ...$this->recentEntries(Project::query()->latest('updated_at')->limit(5)->get($columns), 'Project', 'admin.projects.edit'),
         ])->sortByDesc('updatedAt')->take(5)->values()->all();
     }
 
@@ -119,8 +136,8 @@ class DashboardOverview
             ->groupBy('path')
             ->orderByDesc('views')
             ->limit(5)
-            ->get()
-            ->map(fn (PageView $page): array => [
+            ->toBase()->get()
+            ->map(fn (\stdClass $page): array => [
                 'path'     => $page->path,
                 'views'    => (int) $page->views,
                 'visitors' => (int) $page->visitors,
