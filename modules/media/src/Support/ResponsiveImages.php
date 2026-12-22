@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Media\Support;
 
 use Illuminate\Support\Facades\Cache;
@@ -34,8 +36,12 @@ class ResponsiveImages
 
         $variant = $media->findVariant($name);
 
-        // Legacy images can get a derivative on first view; never download an original as a thumbnail.
-        return $variant?->getUrl() ?? URL::signedRoute('media.image', ['media' => $media->id, 'preset' => $name]);
+        // Private derivatives need the signed image endpoint even after generation.
+        if ($variant && ($variant->disk !== 'local' || config('filesystems.disks.local.visibility') === 'public')) {
+            return $variant->getUrl();
+        }
+
+        return URL::signedRoute('media.image', ['media' => $media->id, 'preset' => $name]);
     }
 
     public function generate(Media $media, string $name, bool $force = false): ?Media

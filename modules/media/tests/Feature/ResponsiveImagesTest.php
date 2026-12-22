@@ -8,6 +8,7 @@ use Modules\Auth\Models\User;
 use Modules\Media\Http\Resources\MediaResource;
 use Modules\Media\Jobs\GenerateResponsiveImages;
 use Modules\Media\Models\Media;
+use Modules\Media\Support\ImageManipulator;
 use Modules\Media\Support\PublicImageSources;
 use Modules\Media\Support\ResponsiveImages;
 use Modules\Settings\Settings\MediaSettings;
@@ -77,7 +78,7 @@ it('respects custom crop settings and does not upscale small images', function (
     $square = app(ResponsiveImages::class)->generate($image, 'square');
     expect($square->custom_properties)->toBe(['width' => 200, 'height' => 200])
         ->and($square->mime_type)->toBe('image/png');
-    expect(app(\Modules\Media\Support\ImageManipulator::class)->getVariantDefinition('square')->shouldOptimize())->toBeFalse();
+    expect(app(ImageManipulator::class)->getVariantDefinition('square')->shouldOptimize())->toBeFalse();
     $small = app(ResponsiveImages::class)->generate(responsiveTestImage('small', 60, 40), 'thumb');
     expect($small->custom_properties)->toBe(['width' => 60, 'height' => 40]);
 });
@@ -136,4 +137,23 @@ it('keeps original URLs for large previews and exposes named variants', function
 it('does not attempt raster conversions for documents and SVGs', function () {
     Media::forceCreate(['disk' => 'public', 'directory' => '', 'filename' => 'document', 'extension' => 'pdf', 'mime_type' => 'application/pdf', 'aggregate_type' => 'document', 'size' => 100]);
     Queue::assertNothingPushed();
+});
+
+it('loads private originals for authenticated editing and reuses signed thumbnails', function () {
+    Storage::fake('local');
+    $image    = responsiveTestImage('private');
+    $contents = Storage::disk('public')->get($image->getDiskPath());
+    Storage::disk('local')->put($image->getDiskPath(), $contents);
+    $image->forceFill(['disk' => 'local'])->save();
+    $thumbnail = $image->imageUrl('thumb');
+    $this->get($thumbnail)->assertOk()->assertHeader('Content-Type', 'image/webp');
+    $download = route('media.download', $image->id);
+    $this->get($download)->assertRedirect(route('login'));
+
+    $this->actingAs(User::factory()->create());
+    $this->getJson(route('media.show', $image->id))->assertOk()
+        ->assertJsonPath('data.preview', $download)
+        ->assertJsonPath('data.thumbnail_url', $thumbnail)
+        ->assertJsonPath('data.url', $image->getUrl());
+    expect($this->get($download)->assertOk()->streamedContent())->toBe($contents);
 });
