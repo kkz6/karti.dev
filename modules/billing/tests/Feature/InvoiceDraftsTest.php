@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -192,7 +193,7 @@ test('invoice table shows IDs and sorts by creation time with an ID tie breaker'
     $imported->forceFill(['created_at' => '2020-01-01 10:00:00'])->save();
     $sameTime = createDraftForTest($this->customer->id);
     $sameTime->forceFill(['created_at' => '2026-01-01 10:00:00'])->save();
-    $table = fn (array $query = []) => Invoices::make()->setRequest(\Illuminate\Http\Request::create('/', 'GET', $query))->toArray();
+    $table = fn (array $query = []) => Invoices::make()->setRequest(Request::create('/', 'GET', $query))->toArray();
     $data  = $table();
     expect($data['columns'][0]['attribute'])->toBe('id')
         ->and(array_column($data['results']['data'], 'id'))->toBe([$sameTime->id, $newer->id, $older->id, $imported->id])
@@ -215,3 +216,27 @@ test('draft saves optional units and invoice-specific billing address without ch
         ->assertJsonPath('invoice.customer_snapshot.billing_address', 'Invoice-only street');
     expect($this->customer->fresh()->billing_address)->toBe('Original address');
 });
+
+test('preview batches repeated references while preserving exact line totals', function () {
+    $payload                         = invoiceDraftPayload($this->customer->id);
+    $line                            = $payload['items'][0];
+    $line['service_id']              = Service::factory()->create(['currency' => 'INR'])->id;
+    $line['taxes'][0]['tax_rate_id'] = TaxRate::factory()->create()->id;
+    foreach ([1, 100] as $size) {
+        $payload['items'] = array_map(fn ($i) => [...$line, 'key' => sprintf('00000000-0000-4000-8000-%012d', $i)], range(1, $size));
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $response = $this->postJson(route('admin.invoices.preview'), $payload);
+        DB::disableQueryLog();
+        $response->assertOk()->assertJsonCount($size, 'lines')->assertJsonPath('total', (2124 * $size).'.00');
+        foreach (['billing_services', 'billing_tax_rates'] as $table) {
+            expect(collect(DB::getQueryLog())->filter(fn ($query) => str_contains($query['query'], $table)))->toHaveCount(1);
+        }
+    }
+});
+
+test('preview reports missing references at their original item index', function (string $field, int $id) {
+    $payload = invoiceDraftPayload($this->customer->id);
+    data_set($payload, $field, $id);
+    $this->postJson(route('admin.invoices.preview'), $payload)->assertJsonValidationErrors($field);
+})->with(['items.1.service_id', 'items.1.taxes.0.tax_rate_id'])->with([0, 999999]);

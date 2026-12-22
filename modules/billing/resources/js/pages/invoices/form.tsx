@@ -38,6 +38,7 @@ import {
     type InvoiceLine,
     type InvoiceTotals,
 } from '../../invoice-types';
+import { invoicePreviewBody } from '../../lib/invoice-preview';
 import { lineAmounts } from '../../lib/line-amounts';
 import type { CurrencyOption, TaxRate } from '../../types';
 
@@ -161,17 +162,13 @@ export default function InvoiceForm({
         };
     }, [customerSearch, lockedCustomer, readOnly, form.data.customer_id]);
 
+    const previewBody = readOnly ? null : invoicePreviewBody(form.data);
     useEffect(() => {
         if (readOnly) return;
         const abort = new AbortController();
         setTotals(null);
         setPreviewError('');
-        if (
-            !form.data.customer_id ||
-            !form.data.currency ||
-            !form.data.items.length ||
-            form.data.items.some((line) => !line.description.trim() || !line.rate || !line.quantity)
-        ) {
+        if (!previewBody) {
             setCalculating(false);
             return;
         }
@@ -179,14 +176,15 @@ export default function InvoiceForm({
         const timer = setTimeout(() => {
             const url = invoiceId ? route('admin.invoices.draft-preview', invoiceId) : route('admin.invoices.preview');
             axios
-                .post(url, form.data, { signal: abort.signal })
+                .post(url, previewBody, { signal: abort.signal, headers: { 'Content-Type': 'application/json' } })
                 .then(({ data }) => {
+                    if (abort.signal.aborted) return;
                     setTotals(data);
                     setPreviewErrors({});
                     setCalculating(false);
                 })
                 .catch((error) => {
-                    if (axios.isCancel(error)) return;
+                    if (abort.signal.aborted || axios.isCancel(error)) return;
                     setCalculating(false);
                     const errors = error.response?.data?.errors ?? {};
                     setPreviewErrors(
@@ -206,7 +204,7 @@ export default function InvoiceForm({
             clearTimeout(timer);
             abort.abort();
         };
-    }, [form.data, invoiceId, readOnly, previewVersion]);
+    }, [previewBody, invoiceId, readOnly, previewVersion]);
 
     const updateLine = (index: number, patch: Partial<InvoiceLine>) =>
         form.setData(
