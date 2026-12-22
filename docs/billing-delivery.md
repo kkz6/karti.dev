@@ -21,7 +21,9 @@ Templates support the fields displayed on the Delivery page. Amounts retain each
 
 ## Operations
 
-Deploy the code, run `php artisan migrate --force`, and restart queue workers. Horizon's existing supervisors include `billing` and `default`; restart managed Horizon workers with `php artisan horizon:terminate`. Standard workers must listen to `billing` (for example `php artisan queue:work --queue=billing,default`). The scheduler must run `php artisan schedule:run` each minute; it queues due reminders hourly in the business timezone.
+After deployment run `php artisan migrate --force` and restart the workers. Invoice mail dispatches after commit on the configured default queue. A standard worker can process it with `php artisan queue:work --queue=billing,default` when the default queue is named `default`. Adjust the queue list if the connection uses a different name. Horizon is optional. Run the scheduler every minute for hourly reminders and five-minute payment reconciliation.
+
+Image generation can take 180 seconds. Keep the connection retry interval above the longest job timeout. The database, Redis and Beanstalkd connections default to 240 seconds. Check environment overrides and restart workers after changing cached configuration. For SQS, set the corresponding visibility timeout in the queue service.
 
 Delivery history identifies the channel, provider, requester, acceptance time and provider reference. **Provider accepted** means the transport/API accepted the request; it is not handset delivery confirmation. Provider rejection is recorded as failed. Timeouts and interrupted sends are uncertain and are not automatically retried, because a provider may already have accepted them. Check provider logs before intentionally sending again. Reusing the same request or scheduled occurrence cannot create another attempt.
 
