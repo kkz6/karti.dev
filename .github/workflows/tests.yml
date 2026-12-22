@@ -48,7 +48,7 @@ jobs:
         run: npm run build
 
       - name: Frontend Regression Tests
-        run: node --experimental-strip-types --test modules/shared/tests/*.test.* modules/media/tests/*.test.* modules/billing/tests/JavaScript/*.test.mjs
+        run: node --experimental-strip-types --test modules/*/tests/*.test.* modules/billing/tests/JavaScript/*.test.mjs
 
       - name: Copy Environment File
         run: cp .env.example .env
@@ -100,4 +100,4 @@ jobs:
           cp .env.example .env
           php artisan key:generate
       - name: MySQL Payment Regression Tests
-        run: ./vendor/bin/pest modules/billing/tests/Feature/PaymentMethodCodesTest.php modules/billing/tests/Feature/CustomerContextAndMethodsTest.php modules/billing/tests/Feature/PaymentsTest.php modules/billing/tests/Feature/InvoiceRevisionsTest.php
+        run: ./vendor/bin/pest modules/billing/tests/Feature/PaymentMethodCodesTest.php modules/billing/tests/Feature/CustomerContextAndMethodsTest.php modules/billing/tests/Feature/PaymentsTest.php modules/billing/tests/Feature/InvoiceRevisionsTest.php modules/billing/tests/Feature/OnlinePaymentsTest.php modules/billing/tests/Feature/BookingSettlementTest.php modules/billing/tests/Feature/StripeAndRazorpayTest.php

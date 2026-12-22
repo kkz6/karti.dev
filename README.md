@@ -142,7 +142,7 @@ composer test
 # Run frontend regression tests
 node --experimental-strip-types --test modules/shared/tests/*.test.* modules/media/tests/*.test.* modules/billing/tests/JavaScript/*.test.mjs
 
-# Check invoice PHP types and billing TypeScript
+# Check the configured PHP paths and billing TypeScript
 composer test:types
 npm run types:billing
 
@@ -158,7 +158,7 @@ The codebase is organized into domain modules under `modules/`. Each module owns
 
 ## Contributing
 
-Follow the [development conventions](AGENTS.md) for new code. CI checks formatting on changed sources, runs Larastan on the invoice code listed in `phpstan.neon.dist` and checks billing TypeScript against the full project. Expand the PHP paths as each area is brought under analysis.
+Follow the [development conventions](AGENTS.md) for new code. CI checks formatting on changed sources, runs Larastan on the paths listed in `phpstan.neon.dist` and checks TypeScript across the application. Expand the PHP paths as each area is brought under analysis.
 
 Issues and pull requests are welcome. Before submitting a change:
 

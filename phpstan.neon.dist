@@ -4,26 +4,101 @@ includes:
 parameters:
     level: 5
     paths:
-        - modules/billing/src/Enums
-        - modules/billing/src/ViewModels
+        - modules/analytics/src/Http/Controllers/DashboardController.php
+        - modules/analytics/src/Services/DashboardOverview.php
+        - modules/analytics/src/Services/GoogleAnalyticsReport.php
+        - modules/analytics/src/Services/TrafficReport.php
+
+        - modules/auth/src/Http/Controllers
+        - modules/auth/src/Http/Requests
+        - modules/auth/src/Interfaces
+        - modules/auth/src/Repositories
+
         - modules/billing/src/Actions/CancelInvoice.php
+        - modules/billing/src/Actions/CheckInvoiceCheckout.php
+        - modules/billing/src/Actions/ConfirmPaidBooking.php
+        - modules/billing/src/Actions/CreateInvoiceCheckout.php
         - modules/billing/src/Actions/IssueInvoice.php
+        - modules/billing/src/Actions/ManageCreditNotes.php
+        - modules/billing/src/Actions/ManageInvoiceLinks.php
         - modules/billing/src/Actions/QueueInvoiceDelivery.php
         - modules/billing/src/Actions/RecordPayment.php
         - modules/billing/src/Actions/ReversePayment.php
         - modules/billing/src/Actions/ReviseInvoice.php
         - modules/billing/src/Actions/SaveInvoiceDraft.php
-        - modules/billing/src/Http/Controllers/InvoicesController.php
+        - modules/billing/src/Actions/UpdateCreditNote.php
+        - modules/billing/src/Actions/ValidateDraftReferences.php
+        - modules/billing/src/Console/Commands/QueueInvoiceReminders.php
+        - modules/billing/src/Console/Commands/ReconcileOnlinePayments.php
+        - modules/billing/src/Contracts
+        - modules/billing/src/Enums
+        - modules/billing/src/Events
+        - modules/billing/src/Exceptions
+        - modules/billing/src/Http/Controllers/CreditNotesController.php
         - modules/billing/src/Http/Controllers/InvoiceDeliveryController.php
+        - modules/billing/src/Http/Controllers/InvoicesController.php
         - modules/billing/src/Http/Controllers/PaymentsController.php
+        - modules/billing/src/Http/Controllers/ProviderWebhookController.php
+        - modules/billing/src/Http/Middleware
+        - modules/billing/src/Http/Requests
         - modules/billing/src/Jobs/DeliverInvoice.php
+        - modules/billing/src/Jobs/ProcessProviderEvent.php
         - modules/billing/src/Models
+        - modules/billing/src/Policies
         - modules/billing/src/Services/BillingDashboard.php
+        - modules/billing/src/Services/CreditBalance.php
         - modules/billing/src/Services/InvoiceBalance.php
         - modules/billing/src/Services/InvoicePresentation.php
         - modules/billing/src/Services/ReconcileProviderPayment.php
-        - modules/billing/src/Support/DeliveryTemplates.php
+        - modules/billing/src/Settings
+        - modules/billing/src/Support
+        - modules/billing/src/Tables/Customers.php
         - modules/billing/src/Tables/Invoices.php
+        - modules/billing/src/ViewModels
+
+        - modules/billing-razorpay/src
+
+        - modules/billing-stripe/src
+
+        - modules/blog/src/Actions
+        - modules/blog/src/DTO
+        - modules/blog/src/Http/Controllers/BlogController.php
+        - modules/blog/src/Interfaces
+        - modules/blog/src/Repositories
+        - modules/blog/src/Services
+
+        - modules/frontend/src/Console
+        - modules/frontend/src/Http/Controllers/ContactController.php
+        - modules/frontend/src/Http/Controllers/PhotographyController.php
+        - modules/frontend/src/Http/Controllers/PortfolioController.php
+        - modules/frontend/src/Http/Controllers/ProjectsController.php
+        - modules/frontend/src/Http/Controllers/UsesController.php
+        - modules/frontend/src/Models
+        - modules/frontend/src/Providers
+
+        - modules/media/src/Http/Controllers/MediaController.php
+        - modules/media/src/Http/Controllers/MediaManagerController.php
+        - modules/media/src/Http/Requests
+        - modules/media/src/Http/Resources/MediaResource.php
+        - modules/media/src/Support/ResponsiveImages.php
+        - modules/media/src/Support/MediaReferenceIndex.php
+        - modules/media/src/Support/MediaReferences.php
+        - modules/media/src/Support/MediaUsage.php
+        - modules/media/src/Support/PublicImageSources.php
+
+        - modules/photography/src
+
+        - modules/profile/src
+
+        - modules/seo/src/Support
+
+        - modules/settings/src/Http
+        - modules/settings/src/Mail
+        - modules/settings/src/Settings
+        - modules/settings/src/Support
+
+        - modules/shared/src/Http
+
     databaseMigrationsPath:
         - database/migrations
         - modules/*/database/migrations

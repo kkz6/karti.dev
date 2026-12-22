@@ -50,11 +50,11 @@ jobs:
           git diff --name-only --diff-filter=ACMR -z "$BASE" HEAD -- 'resources/js/*' 'modules/*/resources/js/*' 'scripts/*.mjs' |
             xargs -0 -r node_modules/.bin/prettier --check --ignore-unknown --
 
-      - name: Check invoice PHP types
+      - name: Check application PHP types
         run: composer test:types
 
-      - name: Check billing TypeScript
-        run: npm run types:billing
+      - name: Check application TypeScript
+        run: npm run types
 
       - name: Lint Frontend
         run: npx eslint .
