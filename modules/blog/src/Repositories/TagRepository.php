@@ -21,14 +21,14 @@ class TagRepository extends QueryableRepository implements TagRepositoryInterfac
 
     public function findBySlug(string $slug): ?Tag
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->where('slug', $slug)
             ->first();
     }
 
     public function getPopular(int $limit = 10): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->withCount('articles')
             ->orderBy('articles_count', 'desc')
             ->limit($limit)

@@ -21,7 +21,7 @@ class CategoryRepository extends QueryableRepository implements CategoryReposito
 
     public function getActive(): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->active()
             ->ordered()
             ->get();
@@ -29,7 +29,7 @@ class CategoryRepository extends QueryableRepository implements CategoryReposito
 
     public function getWithArticleCount(): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->withCount('articles')
             ->ordered()
             ->get();
@@ -37,7 +37,7 @@ class CategoryRepository extends QueryableRepository implements CategoryReposito
 
     public function findBySlug(string $slug): ?Category
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->where('slug', $slug)
             ->first();
     }
