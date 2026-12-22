@@ -11,7 +11,7 @@ async function source(path) {
     return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 const { parseRecipients, validEmail } = await source('../../resources/js/lib/recipients.ts');
-const { watchDelivery, deliveryTime } = await source('../../resources/js/lib/delivery-history.ts');
+const { watchDelivery, deliveryTime, deliveryLabels } = await source('../../resources/js/lib/delivery-history.ts');
 
 test('recipient lists handle paste, display names and case-insensitive duplicates', () => {
     assert.deepEqual(parseRecipients('One <one@example.test>, two@example.test; ONE@example.test\nthree@example.test'), [
@@ -79,4 +79,10 @@ test('delivery dates show a readable date and local time without raw ISO fractio
     assert.match(formatted, /6 Nov 2026/);
     assert.doesNotMatch(formatted, /T11:|000000Z/);
     assert.equal(deliveryTime('not-a-date'), 'Time unavailable');
+});
+
+test('delivery history distinguishes unknown outcomes from failed attempts', () => {
+    assert.equal(deliveryLabels.uncertain, 'Unconfirmed');
+    assert.equal(deliveryLabels.failed, 'Failed');
+    assert.equal(deliveryLabels.queued, 'Queued');
 });

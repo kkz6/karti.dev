@@ -25,7 +25,7 @@ class DeliveryTemplates
         ];
     }
 
-    public static function variables(Invoice $invoice, ?Payment $payment = null, string $link = ''): array
+    public static function variables(Invoice $invoice, ?Payment $payment = null, string $link = '', ?string $amountDue = null): array
     {
         $today = CarbonImmutable::now(app(BillingSettings::class)->timezone)->startOfDay();
 
@@ -35,7 +35,7 @@ class DeliveryTemplates
             'invoice_date'   => $invoice->invoice_date->format('Y-m-d'),
             'due_date'       => $invoice->due_date?->format('Y-m-d') ?? 'On receipt',
             'invoice_total'  => InvoiceCalculator::money((string) $invoice->total_minor, $invoice->currency_precision),
-            'amount_due'     => app(InvoiceBalance::class)->data($invoice)['balance'],
+            'amount_due'     => $amountDue ?? app(InvoiceBalance::class)->data($invoice)['balance'],
             'currency'       => $invoice->currency,
             'invoice_link'   => $link,
             'days_overdue'   => (string) ($invoice->due_date ? max(0, (int) CarbonImmutable::parse($invoice->due_date->format('Y-m-d'), $today->timezone)->diffInDays($today)) : 0),

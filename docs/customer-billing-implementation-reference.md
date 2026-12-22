@@ -859,7 +859,7 @@ If `billing_payments` exists, cancellation checks records by `invoice_id`. When 
 
 #### Source map and UI conventions
 
-- `modules/billing/src/Http/Controllers/InvoicesController.php`: issue review, issue/cancel actions, issued document response and activity projection.
+- `modules/billing/src/Http/Controllers/InvoicesController.php` authorizes requests and coordinates issue review, issuance and cancellation. The form and details ViewModels share permission-aware history through `InvoiceActivityViewModel`.
 - `modules/billing/src/Models/Invoice.php`: issuance fields, activity relationship and event recording.
 - `modules/billing/src/Models/InvoiceActivity.php`: administrator name/event/time history.
 - `modules/billing/src/Tables/Invoices.php`: permanent numbers, copied customer names and lifecycle filters.
@@ -895,14 +895,14 @@ Manual payments are available on issued invoices, with partial/full settlement, 
 | `database/migrations/2026_10_10_140200_initialize_payment_methods.php`   | Adds manual method settings to existing and fresh installations. The Stage 2 initializer excludes this later setting so migration rollback order remains valid.     |
 | `src/Models/Payment.php`                                                 | Payment casts, invoice relation, hidden idempotency fields; no automatic updated timestamp.                                                                         |
 | `src/Models/Invoice.php`                                                 | `payments()` relation alongside saved document items and activity.                                                                                                  |
-| `src/Actions/ManagePayments.php`                                         | Sole transactional entry/reversal operations; invoice locking, exact amount conversion, balance checks, request fingerprint and activity records.                   |
+| `src/Actions/RecordPayment.php`, `src/Actions/ReversePayment.php` | Record and reverse payments in separate transactions. Both lock the invoice before applying changes. |
 | `src/Services/InvoiceBalance.php`                                        | Derives invoice settlement and customer totals from stored amounts and active payments using BigInteger; explicit presentation of payment dates and amount strings. |
 | `src/Support/PaymentMethods.php`                                         | Stable method keys and display labels; enabled options come from BillingSettings.                                                                                   |
 | `src/Settings/BillingSettings.php`                                       | New `payment_methods` array. Current supported methods are bank transfer, UPI, cash, cheque and other. Defaults enable all except cheque.                           |
 | `src/Http/Requests/RecordPaymentRequest.php`                             | Authorized entry, decimal string/UUID/date/method shape validation, trimmed optional fields, canonical lowercase request key.                                       |
 | `src/Http/Requests/ReversePaymentRequest.php`                            | Authorized reversal, invoice version and mandatory trimmed reason.                                                                                                  |
 | `src/Http/Controllers/PaymentsController.php`                            | Payments index, entry and reversal routes; returns to the invoice after each operation.                                                                             |
-| `src/Http/Controllers/InvoicesController.php`                            | Adds settlement, payment history, enabled methods, business date and operation capabilities to the issued view.                                                     |
+| `src/ViewModels/InvoiceDetailsViewModel.php` | Shares settlement, payment history, methods, business date and permissions across the drawer, full page and JSON endpoint. |
 | `src/Http/Controllers/CustomersController.php`                           | Adds financial summary only when both invoice list and invoice detail access are allowed.                                                                           |
 | `src/Policies/PaymentPolicy.php`, `src/Support/BillingPermissions.php`   | Separate view/list, record and reverse access; billing access command includes these permissions.                                                                   |
 | `src/Tables/Payments.php`, `src/Tables/Invoices.php`                     | Filterable payment listing and invoice balance/settlement columns. Invoice list eager-loads payments to avoid a query for each row.                                 |

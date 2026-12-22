@@ -174,14 +174,14 @@ test('pdf settlement stays current while transaction details follow permission a
     pdfIssueInvoice();
     $renderer = fakeInvoiceRenderer();
     $initial  = app(InvoicePdf::class)->document($this->invoice);
-    $payment  = app(\Modules\Billing\Actions\ManagePayments::class)->record($this->invoice, ['version' => $this->invoice->version, 'request_key' => (string) Str::uuid(), 'amount' => '40', 'currency' => 'INR', 'payment_date' => '2026-10-10', 'method' => 'cash', 'notes' => 'PRIVATE PAYMENT NOTE'], $this->admin);
+    $payment  = app(\Modules\Billing\Actions\RecordPayment::class)->handle($this->invoice, ['version' => $this->invoice->version, 'request_key' => (string) Str::uuid(), 'amount' => '40', 'currency' => 'INR', 'payment_date' => '2026-10-10', 'method' => 'cash', 'notes' => 'PRIVATE PAYMENT NOTE'], $this->admin);
     $paid     = app(InvoicePdf::class)->document($this->invoice->fresh(), true);
     expect($paid['path'])->not->toBe($initial['path'])->and($renderer->data['settlement']['paid'])->toBe('40.00')->and($renderer->data['settlement']['balance'])->toBe('66.20')->and($renderer->data['payments'])->toHaveCount(1);
     expect($renderer->data['payments'][0])->not->toHaveKeys(['notes', 'actor_name', 'reference']);
     $reader = User::factory()->create()->givePermissionTo(['view invoice', 'download invoice']);
     $this->actingAs($reader)->get(route('admin.invoices.pdf', $this->invoice))->assertOk();
     expect($renderer->data['payments'])->toBeEmpty()->and($renderer->data['settlement']['paid'])->toBe('40.00');
-    app(\Modules\Billing\Actions\ManagePayments::class)->reverse($payment, ['version' => $this->invoice->fresh()->version, 'reason' => 'Incorrect record'], $this->admin);
+    app(\Modules\Billing\Actions\ReversePayment::class)->handle($payment, ['version' => $this->invoice->fresh()->version, 'reason' => 'Incorrect record'], $this->admin);
     $data = app(InvoicePdf::class)->data($this->invoice->fresh(), true);
     expect($data['payments'])->toBeEmpty()->and($data['settlement']['balance'])->toBe('106.20');
 });

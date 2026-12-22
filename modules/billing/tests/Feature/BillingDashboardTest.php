@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Modules\Auth\Models\User;
@@ -9,6 +10,7 @@ use Modules\Billing\Models\CreditNote;
 use Modules\Billing\Models\Customer;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Services\BillingDashboard;
+use Modules\Billing\Services\InvoiceBalance;
 use Modules\Billing\Settings\BillingSettings;
 
 uses(RefreshDatabase::class);
@@ -111,4 +113,50 @@ test('invoice listing summary separates drafts currencies credits and reversed r
             ->where('summary.currencies.1.invoiced', '0'));
 
     $this->actingAs(User::factory()->create())->get(route('admin.invoices.index'))->assertForbidden();
+});
+
+test('invoice listing computes each row balance once without extra queries as the page fills', function () {
+    $this->actingAs(User::factory()->create()->assignRole('admin'));
+    $addRows = function (int $count, int $paid): void {
+        for ($i = 0; $i < $count; $i++) {
+            dashboardPayment(dashboardInvoice(), $paid, '2026-10-11');
+        }
+    };
+
+    $measure = function (int $expectedRows): int {
+        $balances = Mockery::mock(InvoiceBalance::class)->makePartial();
+        $balances->shouldReceive('data')->times($expectedRows)->passthru();
+        $this->app->instance(InvoiceBalance::class, $balances);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $page    = $this->get(route('admin.invoices.index'))->assertOk()->viewData('page');
+            $queries = count(DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+
+        $rows = $page['props']['table']['results']['data'];
+        expect($rows)->toHaveCount($expectedRows);
+        $partial = 0;
+        foreach ($rows as $row) {
+            $isPartial = $row['balance'] === '70.00';
+            $partial += (int) $isPartial;
+            expect($row['balance'])->toBeIn(['70.00', '0.00'])
+                ->and($row['settlement']['value'])->toBe($isPartial ? 'Partial' : 'Paid')
+                ->and($row['settlement']['variant'])->toBe($isPartial ? 'destructive' : 'success');
+        }
+
+        expect($partial)->toBe(3);
+
+        return $queries;
+    };
+
+    $addRows(3, 3000);
+    $this->get(route('admin.invoices.index'))->assertOk();
+    $smallPage = $measure(3);
+    $addRows(9, 10000);
+    expect($measure(12))->toBe($smallPage);
 });

@@ -5,6 +5,11 @@ namespace Modules\Billing\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property \Illuminate\Support\Carbon      $payment_date
+ * @property \Illuminate\Support\Carbon      $created_at
+ * @property \Illuminate\Support\Carbon|null $reversed_at
+ */
 class Payment extends Model
 {
     protected $table = 'billing_payments';

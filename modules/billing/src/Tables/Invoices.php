@@ -1,16 +1,22 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Tables;
 
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
+use Modules\Billing\Enums\InvoiceStatus;
+use Modules\Billing\Enums\SettlementState;
 use Modules\Billing\Models\Invoice;
+use Modules\Billing\Services\InvoiceBalance;
 use Modules\Billing\Services\InvoiceCalculator;
 use Modules\Billing\Support\Currencies;
 use Modules\Table\Action;
 use Modules\Table\Columns;
 use Modules\Table\Filters;
 use Modules\Table\Table;
+use WeakMap;
 
 class Invoices extends Table
 {
@@ -20,11 +26,16 @@ class Invoices extends Table
     {
         Gate::authorize('viewAny', Invoice::class);
 
-        return Invoice::query()->with(['customer', 'payments', 'creditAllocations.creditNote']);
+        return Invoice::query()->with(['customer', 'payments:id,invoice_id,amount_minor,reversed_at', 'creditAllocations:id,invoice_id,credit_note_id,amount_minor,reversed_at', 'creditAllocations.creditNote:id,status']);
     }
 
     public function columns(): array
     {
+        // Balance, label and badge colour share one calculation per invoice in this table.
+        $balances   = app(InvoiceBalance::class);
+        $rows       = new WeakMap;
+        $settlement = static fn (Invoice $invoice): array => $rows[$invoice] ??= $balances->data($invoice);
+
         return [
             Columns\TextColumn::make('id', 'ID', toggleable: false)->sortable(),
             Columns\TextColumn::make('formatted_number', 'Invoice', toggleable: false)->mapAs(fn ($number, Invoice $invoice) => $number ?: 'Draft #'.$invoice->id)->url(fn (Invoice $invoice) => Gate::allows('view', $invoice) ? route('admin.invoices.index', ['invoice'=>$invoice->id]) : null)->searchable()->sortable(),
@@ -33,13 +44,26 @@ class Invoices extends Table
             Columns\DateColumn::make('created_at', 'Created')->hidden()->sortable()->sortUsing(fn (Builder $query, \Modules\Table\Enums\SortDirection $direction) => $query->orderBy('created_at', $direction->value)->orderBy('id', $direction->value)),
             Columns\TextColumn::make('currency', 'Currency'),
             Columns\TextColumn::make('total_minor', 'Total')->rightAligned()->cellClass('tabular-nums')->mapAs(fn ($minor, Invoice $invoice) => InvoiceCalculator::money((string) $minor, $invoice->currency_precision))->sortable(),
-            Columns\TextColumn::make('balance', 'Balance')->rightAligned()->cellClass('tabular-nums')->mapAs(fn ($value, Invoice $invoice) => $invoice->status === 'issued' ? app(\Modules\Billing\Services\InvoiceBalance::class)->data($invoice)['balance'] : '—'),
-            Columns\BadgeColumn::make('settlement', 'Settlement')->mapAs(fn ($value, Invoice $invoice) => ucfirst(app(\Modules\Billing\Services\InvoiceBalance::class)->data($invoice)['state']))->variant(function ($value, Invoice $invoice) {
-                $state=app(\Modules\Billing\Services\InvoiceBalance::class)->data($invoice);
+            Columns\TextColumn::make('balance', 'Balance')
+                ->rightAligned()
+                ->cellClass('tabular-nums')
+                ->mapAs(fn ($value, Invoice $invoice) => $invoice->lifecycle() === InvoiceStatus::Issued ? $settlement($invoice)['balance'] : '—'),
+            Columns\BadgeColumn::make('settlement', 'Settlement')
+                ->variant(function ($value, Invoice $invoice) use ($settlement) {
+                    $state = $settlement($invoice);
 
-                return $invoice->status === 'cancelled' || $state['overdue'] ? 'destructive' : (in_array($state['state'], ['paid', 'settled']) ? 'success' : (in_array($state['state'], ['partial', 'unpaid']) ? 'warning' : 'muted'));
-            }),
-            Columns\BadgeColumn::make('status', 'Status')->mapAs(fn ($status) => ucfirst($status))->variant(['draft'=>'muted', 'issued'=>'info', 'cancelled'=>'destructive']), Columns\ActionColumn::new(asDropdown: true),
+                    return match (true) {
+                        $invoice->lifecycle() === InvoiceStatus::Cancelled, $state['overdue'] => 'destructive',
+                        in_array($state['state'], [SettlementState::Paid->value, SettlementState::Settled->value], true)   => 'success',
+                        in_array($state['state'], [SettlementState::Partial->value, SettlementState::Unpaid->value], true) => 'warning',
+                        default                                                                                            => 'muted',
+                    };
+                })
+                ->mapAs(fn ($value, Invoice $invoice) => ucfirst($settlement($invoice)['state'])),
+            Columns\BadgeColumn::make('status', 'Status')
+                ->variant([InvoiceStatus::Draft->value => 'muted', InvoiceStatus::Issued->value => 'info', InvoiceStatus::Cancelled->value => 'destructive'])
+                ->mapAs(fn ($status) => ucfirst($status)),
+            Columns\ActionColumn::new(asDropdown: true),
         ];
     }
 
@@ -76,9 +100,9 @@ class Invoices extends Table
             Action::make('Preview', id: 'invoice-preview', authorize: fn () => Gate::allows('view', new Invoice), hidden: fn (Invoice $invoice) => Gate::denies('view', $invoice), icon: 'eye'),
             Action::make('Full details', id: 'invoice-details', authorize: fn () => Gate::allows('view', new Invoice), hidden: fn (Invoice $invoice) => Gate::denies('view', $invoice), icon: 'arrow-right'),
             Action::make('Download PDF', id: 'invoice-pdf', authorize: fn () => Gate::allows('download', new Invoice), hidden: fn (Invoice $invoice) => Gate::denies('download', $invoice), icon: 'download'),
-            Action::make('Payment history', id: 'invoice-payments', authorize: fn () => Gate::allows('view', new \Modules\Billing\Models\Payment), hidden: fn (Invoice $invoice) => $invoice->status === 'draft' || Gate::denies('view', $invoice), icon: 'credit-card'),
-            Action::make('Email & sharing', id: 'invoice-sharing', authorize: fn () => Gate::allows('view', new Invoice), hidden: fn (Invoice $invoice) => $invoice->status !== 'issued' || (Gate::denies('send', $invoice) && Gate::denies('share', $invoice)), icon: 'mail'),
-            Action::make('Edit invoice', id: 'invoice-edit', authorize: fn () => Gate::allows('update', new Invoice), hidden: fn (Invoice $invoice) => $invoice->status === 'cancelled' || Gate::denies('update', $invoice), icon: 'pencil'),
+            Action::make('Payment history', id: 'invoice-payments', authorize: fn () => Gate::allows('view', new \Modules\Billing\Models\Payment), hidden: fn (Invoice $invoice) => $invoice->lifecycle() === InvoiceStatus::Draft || Gate::denies('view', $invoice), icon: 'credit-card'),
+            Action::make('Email & sharing', id: 'invoice-sharing', authorize: fn () => Gate::allows('view', new Invoice), hidden: fn (Invoice $invoice) => $invoice->lifecycle() !== InvoiceStatus::Issued || (Gate::denies('send', $invoice) && Gate::denies('share', $invoice)), icon: 'mail'),
+            Action::make('Edit invoice', id: 'invoice-edit', authorize: fn () => Gate::allows('update', new Invoice), hidden: fn (Invoice $invoice) => $invoice->lifecycle() === InvoiceStatus::Cancelled || Gate::denies('update', $invoice), icon: 'pencil'),
         ];
     }
 

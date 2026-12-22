@@ -1,3 +1,4 @@
+export type InvoiceStatus = 'draft' | 'issued' | 'cancelled';
 export type InvoiceTax = { tax_rate_id: number | null; name: string; percentage: string };
 export type InvoiceLine = {
     key: string;
@@ -42,7 +43,7 @@ export type InvoiceData = Omit<InvoiceFormData, 'customer_id' | 'refresh_custome
     id: number;
     customer_id: number;
     version: number;
-    status: string;
+    status: InvoiceStatus;
     formatted_number: string | null;
     issued_at?: string | null;
     cancelled_at?: string | null;

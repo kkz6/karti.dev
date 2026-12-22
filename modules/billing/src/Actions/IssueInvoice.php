@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Auth\Models\User;
+use Modules\Billing\Enums\InvoiceStatus;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Services\InvoiceIssueReview;
 
@@ -24,10 +25,10 @@ class IssueInvoice
                 }
                 $locked   = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
                 $customer = $locked->customer()->lockForUpdate()->firstOrFail();
-                if ($locked->status === 'issued') {
+                if ($locked->lifecycle() === InvoiceStatus::Issued) {
                     return $locked;
                 }
-                abort_unless($locked->status === 'draft', 409, 'Cancelled invoices cannot be issued again.');
+                abort_unless($locked->lifecycle() === InvoiceStatus::Draft, 409, 'Cancelled invoices cannot be issued again.');
                 if ($locked->version !== (int) $input['version']) {
                     throw ValidationException::withMessages(['review' => 'The draft changed. Review it again before issuing.']);
                 }
@@ -63,7 +64,7 @@ class IssueInvoice
                 $locked->number_padding    = $review['padding'];
                 $locked->number_scope      = 'native';
                 $locked->formatted_number  = $formattedNumber;
-                $locked->status            = 'issued';
+                $locked->status            = InvoiceStatus::Issued->value;
                 $locked->issued_at         = now();
                 $locked->version++;
                 $locked->save();

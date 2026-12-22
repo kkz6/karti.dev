@@ -7,6 +7,8 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Modules\Billing\Enums\DeliveryState;
+use Modules\Billing\Enums\InvoiceStatus;
 use Modules\Billing\Exceptions\SmsDeliveryException;
 use Modules\Billing\Mail\InvoiceEmail;
 use Modules\Billing\Models\InvoiceDelivery;
@@ -31,9 +33,14 @@ class DeliverInvoice implements ShouldQueue
 
     public function __construct(public int $deliveryId) {}
 
+    /**
+     * Eligibility can change while claiming a delivery.
+     *
+     * @phpstan-impure
+     */
     private function eligible(InvoiceDelivery $delivery): bool
     {
-        if ($delivery->invoice->status !== 'issued') {
+        if ($delivery->invoice->lifecycle() !== InvoiceStatus::Issued) {
             return false;
         }
         if (in_array($delivery->kind, ['reminder', 'payment'], true) && array_diff($delivery->recipients, \Modules\Billing\Support\NotificationRecipients::for($delivery->invoice, $delivery->channel))) {
@@ -77,18 +84,18 @@ class DeliverInvoice implements ShouldQueue
     {
         app()->forgetInstance(BillingAutomationSettings::class);
         $delivery = InvoiceDelivery::with('invoice')->findOrFail($this->deliveryId);
-        if (in_array($delivery->state, ['sent', 'failed', 'uncertain', 'skipped'], true)) {
+        if ($delivery->deliveryState()->isTerminal()) {
             return;
         }
-        if ($delivery->state === 'sending') {
+        if ($delivery->deliveryState() === DeliveryState::Sending) {
             if ($delivery->started_at?->lt(now()->subSeconds(75))) {
-                $delivery->update(['state' => 'uncertain', 'error' => 'Delivery outcome is unknown. Check the provider before explicitly resending.']);
+                $delivery->update(['state' => DeliveryState::Uncertain->value, 'error' => 'Delivery outcome is unknown. Check the provider before explicitly resending.']);
             }
 
             return;
         }
         if (! $this->eligible($delivery)) {
-            $delivery->update(['state' => 'skipped', 'error' => 'Invoice or notification is no longer eligible.']);
+            $delivery->update(['state' => DeliveryState::Skipped->value, 'error' => 'Invoice or notification is no longer eligible.']);
 
             return;
         }
@@ -96,17 +103,17 @@ class DeliverInvoice implements ShouldQueue
         if ($delivery->channel === 'email') {
             $bytes = Storage::disk('local')->get($delivery->pdf_path);
             if (! is_string($bytes) || ! hash_equals($delivery->pdf_hash, hash('sha256', $bytes))) {
-                $delivery->update(['state' => 'failed', 'error' => 'The saved attachment is unavailable or has changed.']);
+                $delivery->update(['state' => DeliveryState::Failed->value, 'error' => 'The saved attachment is unavailable or has changed.']);
 
                 return;
             }
         }
-        if (! InvoiceDelivery::whereKey($delivery->id)->where('state', 'queued')->update(['state' => 'sending', 'started_at' => now()])) {
+        if (! InvoiceDelivery::whereKey($delivery->id)->where('state', DeliveryState::Queued->value)->update(['state' => DeliveryState::Sending->value, 'started_at' => now()])) {
             return;
         }
         $delivery->invoice->refresh();
         if (! $this->eligible($delivery)) {
-            $delivery->update(['state' => 'skipped', 'error' => 'Invoice or notification is no longer eligible.']);
+            $delivery->update(['state' => DeliveryState::Skipped->value, 'error' => 'Invoice or notification is no longer eligible.']);
 
             return;
         }
@@ -118,21 +125,21 @@ class DeliverInvoice implements ShouldQueue
                 $reference = $sent ? substr((string) $sent->getMessageId(), 0, 255) : null;
             }
             DB::transaction(function () use ($delivery, $reference) {
-                $delivery->update(['state' => 'sent', 'sent_at' => now(), 'error' => null, 'provider_reference' => $reference]);
+                $delivery->update(['state' => DeliveryState::Sent->value, 'sent_at' => now(), 'error' => null, 'provider_reference' => $reference]);
                 $delivery->invoice->recordActivity($delivery->channel.'_accepted', 'Invoice '.$delivery->channel.' attempt #'.$delivery->id.' accepted by the configured provider.');
             });
         } catch (SmsDeliveryException $error) {
-            $delivery->update(['state' => $error->uncertain ? 'uncertain' : 'failed', 'error' => $error->getMessage()]);
+            $delivery->update(['state' => $error->uncertain ? DeliveryState::Uncertain->value : DeliveryState::Failed->value, 'error' => $error->getMessage()]);
         } catch (\Throwable $error) {
             // Provider exceptions can include credentials; expose only a generic outcome.
-            $delivery->update(['state' => 'uncertain', 'error' => 'Delivery outcome could not be confirmed. Check provider history before resending.']);
+            $delivery->update(['state' => DeliveryState::Uncertain->value, 'error' => 'Delivery outcome could not be confirmed. Check provider history before resending.']);
         }
     }
 
     public function failed(?\Throwable $error): void
     {
-        InvoiceDelivery::whereKey($this->deliveryId)->where('state', 'queued')->update(['state' => 'failed', 'error' => 'Delivery worker failed. Check queue configuration and explicitly resend.']);
-        InvoiceDelivery::whereKey($this->deliveryId)->where('state', 'sending')->update(['state' => 'uncertain', 'error' => 'Delivery worker stopped during sending. Check provider history before resending.']);
+        InvoiceDelivery::whereKey($this->deliveryId)->where('state', DeliveryState::Queued->value)->update(['state' => DeliveryState::Failed->value, 'error' => 'Delivery worker failed. Check queue configuration and explicitly resend.']);
+        InvoiceDelivery::whereKey($this->deliveryId)->where('state', DeliveryState::Sending->value)->update(['state' => DeliveryState::Uncertain->value, 'error' => 'Delivery worker stopped during sending. Check provider history before resending.']);
         $this->notifyHistory();
     }
 }

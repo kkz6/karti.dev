@@ -1,3 +1,14 @@
+export type DeliveryState = 'queued' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'skipped';
+
+export const deliveryLabels: Record<DeliveryState, string> = {
+    queued: 'Queued',
+    sending: 'Sending',
+    sent: 'Sent',
+    failed: 'Failed',
+    uncertain: 'Unconfirmed',
+    skipped: 'Skipped',
+};
+
 export function deliveryTime(value: string): string {
     const date = new Date(value);
     return Number.isNaN(date.getTime())

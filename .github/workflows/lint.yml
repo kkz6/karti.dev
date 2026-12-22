@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           submodules: recursive
           persist-credentials: false
 
@@ -39,17 +40,21 @@ jobs:
           composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
           npm ci
 
-      - name: Run Pint
-        run: vendor/bin/pint
+      - name: Check formatting of changed sources
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]]; then BASE=HEAD^; fi
+          git diff --name-only --diff-filter=ACMR -z "$BASE" HEAD -- '*.php' ':!*.blade.php' |
+            xargs -0 -r vendor/bin/pint --test --
+          git diff --name-only --diff-filter=ACMR -z "$BASE" HEAD -- 'resources/js/*' 'modules/*/resources/js/*' 'scripts/*.mjs' |
+            xargs -0 -r node_modules/.bin/prettier --check --ignore-unknown --
 
-      - name: Format Frontend
-        run: npm run format
+      - name: Check invoice PHP types
+        run: composer test:types
+
+      - name: Check billing TypeScript
+        run: npm run types:billing
 
       - name: Lint Frontend
         run: npx eslint .
-
-      # - name: Commit Changes
-      #   uses: stefanzweifel/git-auto-commit-action@v5
-      #   with:
-      #     commit_message: fix code style
-      #     commit_options: '--no-verify'

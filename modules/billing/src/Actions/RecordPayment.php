@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Actions;
 
 use Brick\Math\BigDecimal;
@@ -7,6 +9,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Auth\Models\User;
+use Modules\Billing\Enums\InvoiceStatus;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Services\InvoiceBalance;
@@ -14,22 +17,14 @@ use Modules\Billing\Services\InvoiceCalculator;
 use Modules\Billing\Settings\BillingSettings;
 use Modules\Billing\Support\PaymentMethods;
 
-class ManagePayments
+class RecordPayment
 {
-    // SQLite row locks are ineffective. Reserve its writer before any transaction reads.
-    private function lockInvoice(int $id): Invoice
-    {
-        if (DB::connection()->getDriverName() === 'sqlite') {
-            DB::table('billing_invoices')->where('id', $id)->update(['version' => DB::raw('version')]);
-        }
+    public function __construct(private readonly InvoiceBalance $balances) {}
 
-        return Invoice::whereKey($id)->lockForUpdate()->firstOrFail();
-    }
-
-    public function record(Invoice $invoice, array $input, ?User $actor, bool $verifiedOnline = false): Payment
+    public function handle(Invoice $invoice, array $input, ?User $actor, bool $verifiedOnline = false): Payment
     {
         return DB::transaction(function () use ($invoice, $input, $actor, $verifiedOnline) {
-            $locked    = $this->lockInvoice($invoice->id);
+            $locked    = Invoice::lockForPayment($invoice->id);
             $precision = $locked->currency_precision;
             try {
                 $minor = BigDecimal::of($input['amount'])->multipliedBy(10 ** $precision)->toBigInteger();
@@ -51,7 +46,7 @@ class ManagePayments
 
                 return $existing;
             }
-            abort_unless($locked->status === 'issued', 409, 'Only issued invoices can receive payments.');
+            abort_unless($locked->lifecycle() === InvoiceStatus::Issued, 409, 'Only issued invoices can receive payments.');
             if ($locked->version !== (int) $input['version']) {
                 throw ValidationException::withMessages(['version' => 'The invoice changed. Reload it before recording a payment.']);
             }
@@ -65,7 +60,7 @@ class ManagePayments
             if ($input['payment_date'] < $locked->invoice_date->format('Y-m-d') || $input['payment_date'] > $today) {
                 throw ValidationException::withMessages(['payment_date' => 'Payment date must be between the invoice date and today in the business timezone.']);
             }
-            $balance = \Brick\Math\BigInteger::of($locked->total_minor)->minus(app(InvoiceBalance::class)->paidMinor($locked))->minus(app(InvoiceBalance::class)->creditedMinor($locked));
+            $balance = \Brick\Math\BigInteger::of($locked->total_minor)->minus($this->balances->paidMinor($locked))->minus($this->balances->creditedMinor($locked));
             if ($minor->isGreaterThan($balance)) {
                 throw ValidationException::withMessages(['amount' => 'Payment exceeds the remaining invoice balance of '.InvoiceCalculator::money((string) $balance, $precision).' '.$locked->currency.'.']);
             }
@@ -82,7 +77,7 @@ class ManagePayments
                 'payment_date'      => $input['payment_date'], 'method' => $input['method'], 'method_label' => $method->name,
                 'provider'          => $verifiedOnline ? ($input['provider'] ?? 'dodo') : null, 'provider_payment_id' => $verifiedOnline ? $input['provider_payment_id'] : null,
                 'reference'         => $input['reference'] ?? null, 'notes' => $input['notes'] ?? null,
-                'actor_id'          => $actor?->id, 'actor_name' => $actor?->name ?? 'Payment provider', 'created_at' => now(),
+                'actor_id'          => $actor?->id, 'actor_name' => $actor->name ?? 'Payment provider', 'created_at' => now(),
             ]);
             $locked->version++;
             $locked->save();
@@ -94,30 +89,6 @@ class ManagePayments
             }
 
             return $payment;
-        }, 5);
-    }
-
-    public function reverse(Payment $payment, array $input, User $actor): Payment
-    {
-        return DB::transaction(function () use ($payment, $input, $actor) {
-            if ($payment->provider !== null) {
-                throw ValidationException::withMessages(['reason' => 'Use the credit and refund workflow for a provider payment. A ledger reversal does not refund the provider charge.']);
-            }
-            $invoice = $this->lockInvoice($payment->invoice_id);
-            $locked  = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
-            if ($locked->reversed_at) {
-                return $locked;
-            }
-            abort_unless($invoice->status === 'issued', 409, 'Only payments on issued invoices can be reversed.');
-            if ($invoice->version !== (int) $input['version']) {
-                throw ValidationException::withMessages(['version' => 'The invoice changed. Reload it before reversing a payment.']);
-            }
-            $locked->forceFill(['reversed_at' => now(), 'reversal_date' => now(app(BillingSettings::class)->timezone)->format('Y-m-d'), 'reversed_by' => $actor->id, 'reversed_by_name' => $actor->name, 'reversal_reason' => $input['reason']])->save();
-            $invoice->version++;
-            $invoice->save();
-            $invoice->recordActivity('payment_reversed', 'Payment #'.$locked->id.' reversed: '.$input['reason'], $actor);
-
-            return $locked;
         }, 5);
     }
 }

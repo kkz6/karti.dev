@@ -1,9 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Services;
 
 use Brick\Math\BigInteger;
 use Carbon\CarbonImmutable;
+use Modules\Billing\Enums\InvoiceStatus;
+use Modules\Billing\Enums\SettlementState;
 use Modules\Billing\Models\Invoice;
 use Modules\Billing\Models\Payment;
 use Modules\Billing\Settings\BillingSettings;
@@ -38,18 +42,25 @@ class InvoiceBalance
 
     public function data(Invoice $invoice): array
     {
-        $paid      = $this->paidMinor($invoice);
-        $credited  = $this->creditedMinor($invoice);
+        return $this->settlement($invoice, $this->paidMinor($invoice), $this->creditedMinor($invoice));
+    }
+
+    private function settlement(Invoice $invoice, BigInteger $paid, BigInteger $credited): array
+    {
         $remaining = BigInteger::of($invoice->total_minor)->minus($paid)->minus($credited);
-        $state     = $invoice->status !== 'issued' ? $invoice->status : ($remaining->isZero() ? ($credited->isPositive() ? 'settled' : 'paid') : ($paid->isZero() && $credited->isZero() ? 'unpaid' : 'partial'));
+        $status    = $invoice->lifecycle();
+        $state     = match ($status) {
+            InvoiceStatus::Issued => SettlementState::forAmounts($paid, $credited, $remaining),
+            InvoiceStatus::Draft, InvoiceStatus::Cancelled => $status,
+        };
         $today     = CarbonImmutable::now(app(BillingSettings::class)->timezone)->format('Y-m-d');
 
         return [
             'credited'    => InvoiceCalculator::money((string) $credited, $invoice->currency_precision),
-            'state'       => $state, 'paid' => InvoiceCalculator::money((string) $paid, $invoice->currency_precision),
+            'state'       => $state->value, 'paid' => InvoiceCalculator::money((string) $paid, $invoice->currency_precision),
             'balance'     => InvoiceCalculator::money((string) $remaining, $invoice->currency_precision),
-            'overdue'     => $invoice->status === 'issued' && $remaining->isPositive() && $invoice->due_date && $invoice->due_date->format('Y-m-d') < $today,
-            'can_receive' => $invoice->status === 'issued' && $remaining->isPositive(),
+            'overdue'     => $status === InvoiceStatus::Issued && $remaining->isPositive() && $invoice->due_date && $invoice->due_date->format('Y-m-d') < $today,
+            'can_receive' => $status === InvoiceStatus::Issued && $remaining->isPositive(),
         ];
     }
 
@@ -67,13 +78,13 @@ class InvoiceBalance
         $history  = [];
         $payments = [];
         foreach ($invoices as $invoice) {
-            $balance   = $this->data($invoice);
+            $paid      = $this->paidMinor($invoice);
+            $credited  = $this->creditedMinor($invoice);
+            $balance   = $this->settlement($invoice, $paid, $credited);
             $history[] = ['id' => $invoice->id, 'number' => $invoice->formatted_number ?? 'Draft #'.$invoice->id, 'status' => $invoice->status, 'currency' => $invoice->currency, 'total' => InvoiceCalculator::money((string) $invoice->total_minor, $invoice->currency_precision), 'due_date' => $invoice->due_date?->format('Y-m-d'), 'settlement' => $balance];
-            if ($invoice->status === 'issued') {
+            if ($invoice->lifecycle() === InvoiceStatus::Issued) {
                 $key = $invoice->currency.'|'.$invoice->currency_precision;
                 $groups[$key] ??= ['currency' => $invoice->currency, 'precision' => $invoice->currency_precision, 'invoiced' => BigInteger::zero(), 'paid' => BigInteger::zero(), 'credited' => BigInteger::zero(), 'available_credit' => BigInteger::zero(), 'refunds' => BigInteger::zero(), 'net_balance' => BigInteger::zero(), 'balance' => BigInteger::zero(), 'overdue' => BigInteger::zero()];
-                $paid                     = $this->paidMinor($invoice);
-                $credited                 = $this->creditedMinor($invoice);
                 $remaining                = BigInteger::of($invoice->total_minor)->minus($paid)->minus($credited);
                 $groups[$key]['invoiced'] = $groups[$key]['invoiced']->plus($invoice->total_minor);
                 $groups[$key]['paid']     = $groups[$key]['paid']->plus($paid);

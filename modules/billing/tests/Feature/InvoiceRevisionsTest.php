@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Modules\Auth\Models\User;
 use Modules\Billing\Actions\IssueInvoice;
-use Modules\Billing\Actions\ManagePayments;
+use Modules\Billing\Actions\RecordPayment;
 use Modules\Billing\Actions\SaveInvoiceDraft;
 use Modules\Billing\Models\Customer;
 use Modules\Billing\Models\Payment;
@@ -27,7 +27,7 @@ beforeEach(function () {
     $draft          = app(SaveInvoiceDraft::class)->handle(['customer_id' => $this->customer->id, 'invoice_date' => now()->subDays(5)->format('Y-m-d'), 'due_date' => now()->format('Y-m-d'), 'currency' => 'INR', 'discount_mode' => 'none', 'discount_value' => '0', 'items' => [['key' => (string) Str::uuid(), 'description' => 'Development', 'quantity' => '1', 'unit' => 'project', 'rate' => '100', 'taxes' => []]]]);
     $review         = app(InvoiceIssueReview::class)->prepare($draft, true, false);
     $this->invoice  = app(IssueInvoice::class)->handle($draft, ['version' => $draft->version, 'review_token' => $review['token'], 'refresh_seller' => true, 'refresh_customer' => false], $this->admin);
-    app(ManagePayments::class)->record($this->invoice, ['version' => $this->invoice->version, 'request_key' => (string) Str::uuid(), 'amount' => '100', 'currency' => 'INR', 'payment_date' => now()->format('Y-m-d'), 'method' => 'cash', 'send_receipt' => false], $this->admin);
+    app(RecordPayment::class)->handle($this->invoice, ['version' => $this->invoice->version, 'request_key' => (string) Str::uuid(), 'amount' => '100', 'currency' => 'INR', 'payment_date' => now()->format('Y-m-d'), 'method' => 'cash', 'send_receipt' => false], $this->admin);
     $this->invoice->refresh();
     $this->input = app(InvoicePresentation::class)->data($this->invoice);
 });

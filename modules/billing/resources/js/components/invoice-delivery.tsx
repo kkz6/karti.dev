@@ -13,7 +13,7 @@ import { LoaderCircle, Mail, MessageSquare, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { InvoiceData } from '../invoice-types';
-import { deliveryTime, watchDelivery, type DeliveryEcho } from '../lib/delivery-history';
+import { deliveryLabels, deliveryTime, watchDelivery, type DeliveryEcho, type DeliveryState } from '../lib/delivery-history';
 import { parseRecipients, validEmail } from '../lib/recipients';
 import { BillingFeedback } from './billing-feedback';
 import { BillingSelect, BillingSelectItem } from './billing-select';
@@ -32,7 +32,7 @@ export type Delivery = {
     recipients: string[];
     subject: string;
     kind: string;
-    state: string;
+    state: DeliveryState;
     error: string | null;
     created_at: string;
     sent_at: string | null;
@@ -169,14 +169,7 @@ export function InvoiceDelivery({
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <p className="text-sm font-medium break-words">{delivery.subject}</p>
                                                     <Badge variant={statusTone(delivery.state)}>
-                                                        {{
-                                                            queued: 'Queued',
-                                                            sending: 'Sending',
-                                                            sent: 'Sent',
-                                                            failed: 'Failed',
-                                                            uncertain: 'Unconfirmed',
-                                                            skipped: 'Skipped',
-                                                        }[delivery.state] ?? delivery.state}
+                                                        {deliveryLabels[delivery.state] ?? delivery.state}
                                                     </Badge>
                                                 </div>
                                                 <p className="text-muted-foreground text-sm break-words">{delivery.recipients.join(', ')}</p>

@@ -4,7 +4,8 @@ namespace Modules\Billing\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Modules\Billing\Actions\ManagePayments;
+use Modules\Billing\Actions\RecordPayment;
+use Modules\Billing\Actions\ReversePayment;
 use Modules\Billing\Http\Requests\RecordPaymentRequest;
 use Modules\Billing\Http\Requests\ReversePaymentRequest;
 use Modules\Billing\Models\Invoice;
@@ -22,9 +23,9 @@ class PaymentsController extends BaseController
         return \Inertia\Inertia::render('billing::payments/index', ['table' => \Modules\Billing\Tables\Payments::make()->setRequest($request)]);
     }
 
-    public function store(RecordPaymentRequest $request, Invoice $invoice, ManagePayments $action): RedirectResponse|JsonResponse
+    public function store(RecordPaymentRequest $request, Invoice $invoice, RecordPayment $action): RedirectResponse|JsonResponse
     {
-        $action->record($invoice, $request->validated(), $request->user());
+        $action->handle($invoice, $request->validated(), $request->user());
 
         if ($request->expectsJson()) {
             $invoice->refresh();
@@ -35,9 +36,9 @@ class PaymentsController extends BaseController
         return ($request->header('X-Customer-Context') === (string) $invoice->customer_id ? to_route('admin.customers.show', $invoice->customer_id) : to_route('admin.invoices.show', $invoice))->with('billing_message', 'Payment recorded. The balance is up to date.');
     }
 
-    public function reverse(ReversePaymentRequest $request, Payment $payment, ManagePayments $action): RedirectResponse
+    public function reverse(ReversePaymentRequest $request, Payment $payment, ReversePayment $action): RedirectResponse
     {
-        $action->reverse($payment, $request->validated(), $request->user());
+        $action->handle($payment, $request->validated(), $request->user());
 
         return to_route('admin.invoices.show', $payment->invoice_id)->with('billing_message', 'Payment reversed. Its history is preserved and the balance is restored.');
     }
