@@ -142,15 +142,11 @@ test('can check if record exists', function () {
     expect($this->repository->exists(999999))->toBeFalse();
 });
 
-test('can get users by company with employee details', function () {
-    // This test assumes there's a relationship between users and companies
-    // Since we don't have the company_id column or employeeDetail relationship in the migration,
-    // we'll skip the actual implementation and just verify the method exists
+test('successive lookups return independent users on the same repository', function () {
+    [$first, $second] = User::factory()->count(2)->create();
 
-    $users = $this->repository->getByCompanyWithEmployeeDetails(1);
-
-    expect($users)->toBeInstanceOf(\Illuminate\Database\Eloquent\Collection::class);
-    expect($users)->toHaveCount(0);
+    expect($this->repository->find($first->id)->id)->toBe($first->id)
+        ->and($this->repository->find($second->id)->id)->toBe($second->id);
 });
 
 test('can count users', function () {

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Modules\Auth\Http\Controllers\ConfirmablePasswordController;
@@ -14,6 +16,7 @@ use Modules\Auth\Http\Controllers\PasswordResetLinkController;
 use Modules\Auth\Http\Controllers\ProfileController;
 use Modules\Auth\Http\Controllers\TwoFactorController;
 use Modules\Auth\Http\Controllers\VerifyEmailController;
+use Modules\Settings\Http\Middleware\ApplyEmailSettings;
 
 Route::middleware(['web', 'guest'])->group(function () {
     Route::get('login', [LoginController::class, 'create'])->name('login');
@@ -26,6 +29,7 @@ Route::middleware(['web', 'guest'])->group(function () {
         ->name('password.request');
 
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])
+        ->middleware(ApplyEmailSettings::class)
         ->name('password.email');
 
     Route::get('reset-password/{token}', [NewPasswordController::class, 'create'])
@@ -53,7 +57,7 @@ Route::middleware(['web', 'auth'])->group(function () {
         ->name('verification.verify');
 
     Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
-        ->middleware('throttle:6,1')
+        ->middleware(['throttle:6,1', ApplyEmailSettings::class])
         ->name('verification.send');
 
     Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])

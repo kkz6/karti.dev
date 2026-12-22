@@ -6,6 +6,8 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\PostTooLargeException;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Modules\Analytics\Http\Middleware\TrackPageViews;
+use Modules\Settings\Http\Middleware\ApplySiteSettings;
 use Modules\Shared\Http\Middleware\HandleAppearance;
 use Modules\Shared\Http\Middleware\HandleInertiaRequests;
 use Modules\Shared\Http\Middleware\HandleLocalization;
@@ -19,13 +21,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state', 'locale']);
 
         $middleware->web(append: [
-            \Modules\Settings\Http\Middleware\ApplySiteSettings::class,
-            \Modules\Settings\Http\Middleware\ApplyEmailSettings::class,
+            ApplySiteSettings::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             HandleLocalization::class,
-            \Modules\Analytics\Http\Middleware\TrackPageViews::class,
+            TrackPageViews::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

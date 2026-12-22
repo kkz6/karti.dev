@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Modules\Auth\Events\UserLoggedIn;
@@ -8,11 +10,13 @@ use Modules\Auth\Models\User;
 uses(RefreshDatabase::class);
 
 test('login page can be rendered', function () {
-    $response = $this->get(route('login'));
+    $response = $this->withSession(['status' => 'Password reset link sent!'])->get(route('login'));
 
     $response->assertStatus(200);
     $response->assertInertia(fn ($page) => $page
         ->component('auth::login')
+        ->where('canResetPassword', true)
+        ->where('status', 'Password reset link sent!')
     );
 });
 
@@ -27,7 +31,7 @@ test('users can authenticate using the login form', function () {
         'remember' => false,
     ]);
 
-    $this->assertAuthenticated();
+    $this->assertAuthenticatedAs($user);
     $response->assertRedirect(route('dashboard'));
     Event::assertDispatched(UserLoggedIn::class, function ($event) use ($user) {
         return $event->user->id === $user->id;
@@ -161,4 +165,18 @@ test('users with two factor enabled are redirected to challenge', function () {
     // Should redirect to two-factor challenge instead of dashboard
     $response->assertRedirect(route('two-factor.challenge'));
     $this->assertGuest(); // User should not be authenticated yet
+});
+
+test('signing in regenerates the existing session and redirects to the intended page', function () {
+    $user = User::factory()->create();
+    $this->get(route('profile.edit'))->assertRedirect(route('login'));
+    $sessionId = session()->getId();
+
+    $this->withCookie(config('session.cookie'), $sessionId)->post(route('login.store'), [
+        'email'    => $user->email,
+        'password' => 'password',
+        'remember' => false,
+    ])->assertRedirect(route('profile.edit'));
+    $this->assertAuthenticatedAs($user);
+    expect(session()->getId())->not->toBe($sessionId);
 });

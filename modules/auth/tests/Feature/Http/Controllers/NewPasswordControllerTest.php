@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Password;
 use Modules\Auth\Models\User;
@@ -32,7 +34,9 @@ test('password can be reset with valid token', function () {
     ]);
 
     $response->assertRedirect(route('login'));
-    $response->assertSessionHas('status', 'auth::messages.password_reset');
+    $this->get(route('login'))->assertInertia(fn ($page) => $page
+        ->where('notifications.0.message', 'Your password has been reset. Sign in with your new password.')
+    );
 });
 
 test('password cannot be reset with invalid token', function () {
@@ -45,7 +49,7 @@ test('password cannot be reset with invalid token', function () {
         'password_confirmation' => 'new-password',
     ]);
 
-    $response->assertSessionHasErrors('email');
+    $response->assertSessionHasErrors(['email' => 'This reset link is invalid or has expired. Request a new link.']);
 });
 
 test('password cannot be reset with mismatched passwords', function () {
@@ -73,5 +77,5 @@ test('password cannot be reset with invalid email', function () {
         'password_confirmation' => 'new-password',
     ]);
 
-    $response->assertSessionHasErrors('email');
+    $response->assertSessionHasErrors(['email' => 'This reset link is invalid or has expired. Request a new link.']);
 });
