@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Frontend\Http\Controllers;
 
 use Illuminate\Http\RedirectResponse;
@@ -48,7 +50,7 @@ class ContactController
                 'siteKey' => $turnstile->enabled() ? $turnstile->siteKey() : null,
             ],
             'status' => $request->session()->get('contact_status'),
-            'seo'    => $this->seoArray($seoData),
+            'seo'    => $seoData->toPageProps(),
         ]);
     }
 
@@ -71,7 +73,7 @@ class ContactController
 
         return to_route('contact')->with('contact_status', [
             'message'   => 'Your message has been sent. I will get back to you as soon as I can.',
-            'reference' => Str::upper(Str::substr($submission->id, 0, 8)),
+            'reference' => Str::upper(Str::substr((string) $submission->id, 0, 8)),
         ]);
     }
 
@@ -93,24 +95,6 @@ class ContactController
             'visa'       => 'Visa support',
             'speaking'   => 'Speaking invitation',
             'other'      => 'Something else',
-        ];
-    }
-
-    private function seoArray(SEOData $seoData): array
-    {
-        return [
-            'title'           => $seoData->title,
-            'description'     => $seoData->description,
-            'author'          => $seoData->author,
-            'image'           => $seoData->image ? url($seoData->image) : null,
-            'url'             => $seoData->url,
-            'type'            => $seoData->type,
-            'site_name'       => $seoData->site_name,
-            'twitter_card'    => $seoData->twitter_card,
-            'twitter_site'    => $seoData->twitter_site,
-            'twitter_creator' => $seoData->twitter_creator,
-            'robots'          => $seoData->robots,
-            'locale'          => $seoData->locale,
         ];
     }
 }

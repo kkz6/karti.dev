@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Frontend\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
@@ -7,6 +9,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Inertia\Inertia;
 use Modules\Frontend\Console\Commands\ExpireStaleBookingsCommand;
 
 class FrontendServiceProvider extends ServiceProvider
@@ -43,12 +46,11 @@ class FrontendServiceProvider extends ServiceProvider
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule) {
             $schedule->command('bookings:expire-stale')->everyFiveMinutes();
         });
-        $this->loadRoutesFrom(__DIR__.'/../../routes/web.php');
         $this->loadViewsFrom(__DIR__.'/../../resources/views', 'frontend');
 
         // Register Inertia pages namespace
-        if (class_exists(\Inertia\Inertia::class)) {
-            \Inertia\Inertia::setRootView('app');
+        if (class_exists(Inertia::class)) {
+            Inertia::setRootView('app');
 
             // Register the module's pages
             app('inertia.testing.view-finder')->addNamespace('frontend', __DIR__.'/../../resources/js/pages');

@@ -36,9 +36,14 @@ class PhotoService extends BaseService implements PhotoServiceInterface
         return $this->repository->getPublished();
     }
 
-    public function getFeatured(): Collection
+    public function getFeatured(?int $limit = null): Collection
     {
-        return $this->repository->getFeatured();
+        return $this->repository->getFeatured($limit);
+    }
+
+    public function findPublishedBySlug(string $slug): ?Photo
+    {
+        return $this->repository->findPublishedBySlug($slug);
     }
 
     public function createPhoto(PhotoData $data): Photo
@@ -67,7 +72,7 @@ class PhotoService extends BaseService implements PhotoServiceInterface
                 $photo->attachMedia($data->image_ids, 'gallery');
             }
 
-            if ($data->cover_image) {
+            if (is_int($data->cover_image)) {
                 $photo->attachMedia([$data->cover_image], 'cover');
             }
 
@@ -97,12 +102,12 @@ class PhotoService extends BaseService implements PhotoServiceInterface
                 $photo->categories()->sync($data->categories);
             }
 
-            if ($data->image_ids !== null) {
-                $photo->syncMedia($data->image_ids, 'gallery');
-            }
+            $photo->syncMedia($data->image_ids, 'gallery');
 
-            if ($data->cover_image !== null) {
-                $photo->syncMedia($data->cover_image ? [$data->cover_image] : [], 'cover');
+            if ($data->cover_image === null) {
+                $photo->detachMediaTags('cover');
+            } elseif (is_int($data->cover_image)) {
+                $photo->syncMedia([$data->cover_image], 'cover');
             }
 
             return $photo->fresh(['categories']);

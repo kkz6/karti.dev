@@ -7,6 +7,7 @@ namespace Modules\Photography\DTO;
 use Spatie\LaravelData\Attributes\WithCast;
 use Spatie\LaravelData\Casts\Cast;
 use Spatie\LaravelData\Data;
+use Spatie\LaravelData\Optional;
 use Spatie\LaravelData\Support\Creation\CreationContext;
 use Spatie\LaravelData\Support\DataProperty;
 use Spatie\LaravelData\Support\Validation\ValidationContext;
@@ -44,7 +45,7 @@ class PhotoData extends Data
         #[WithCast(IntArrayCast::class)]
         public array $image_ids,
         #[WithCast(NullableIntCast::class)]
-        public ?int $cover_image,
+        public int|Optional|null $cover_image,
         public string $status,
         public bool $featured,
         public int $sort_order,

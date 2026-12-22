@@ -31,7 +31,9 @@ interface PhotoRepositoryInterface extends QueryableRepositoryInterface
      *
      * @return Collection<int, Photo>
      */
-    public function getFeatured(): Collection;
+    public function getFeatured(?int $limit = null): Collection;
+
+    public function findPublishedBySlug(string $slug): ?Photo;
 
     /**
      * Update photo sort order

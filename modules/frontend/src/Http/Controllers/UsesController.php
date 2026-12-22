@@ -1,33 +1,19 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Frontend\Http\Controllers;
 
+use Illuminate\Database\Eloquent\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Seo\Support\SEOData;
 use Modules\Shared\Http\Controllers\BaseController;
+use Modules\Tools\Models\Tool;
 use Modules\Tools\Models\ToolCategory;
 
 class UsesController extends BaseController
 {
-    private function getSeoArray(SEOData $seoData): array
-    {
-        return [
-            'title'           => $seoData->title,
-            'description'     => $seoData->description,
-            'author'          => $seoData->author,
-            'image'           => $seoData->image ? url($seoData->image) : null,
-            'url'             => $seoData->url,
-            'type'            => $seoData->type,
-            'site_name'       => $seoData->site_name,
-            'twitter_card'    => $seoData->twitter_card,
-            'twitter_site'    => $seoData->twitter_site,
-            'twitter_creator' => $seoData->twitter_creator,
-            'robots'          => $seoData->robots,
-            'locale'          => $seoData->locale,
-        ];
-    }
-
     public function index(): Response
     {
         $sections = ToolCategory::active()
@@ -36,21 +22,24 @@ class UsesController extends BaseController
             }])
             ->ordered()
             ->get()
-            ->map(function ($category) {
+            ->map(function (ToolCategory $category): array {
+                /** @var Collection<int, Tool> $tools */
+                $tools = $category->tools;
+
                 return [
                     'title' => $category->name,
-                    'tools' => $category->tools->map(function ($tool) {
+                    'tools' => $tools->map(function (Tool $tool): array {
                         return [
                             'title'       => $tool->title,
                             'description' => $tool->description,
                             'href'        => $tool->url,
                         ];
-                    }),
+                    })->all(),
                 ];
             });
 
         $seoData = new SEOData(
-            title: 'Uses - ' . config('seo.site_name', config('app.name')),
+            title: 'Uses - '.config('seo.site_name', config('app.name')),
             description: 'Software I use, gadgets I love, and other things I recommend. A comprehensive list of tools and equipment for developers.',
             author: config('seo.author', 'Karthick'),
             image: config('seo.image'),
@@ -66,7 +55,7 @@ class UsesController extends BaseController
 
         return Inertia::render('frontend::uses', [
             'sections' => $sections,
-            'seo'      => $this->getSeoArray($seoData),
+            'seo'      => $seoData->toPageProps(),
         ]);
     }
 }

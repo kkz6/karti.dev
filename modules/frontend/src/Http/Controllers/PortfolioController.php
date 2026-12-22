@@ -1,10 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Frontend\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
 use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 use Modules\Blog\Models\Article;
+use Modules\Media\Models\Media;
+use Modules\Media\Support\PublicImageSources;
 use Modules\Photography\Interfaces\PhotoServiceInterface;
 use Modules\Profile\Models\WorkExperience;
 use Modules\Seo\Support\SEOData;
@@ -21,6 +26,7 @@ class PortfolioController extends BaseController
         private readonly SpeakingEventServiceInterface $speakingEventService,
     ) {}
 
+    /** @return Builder<Article> */
     private function visibleArticles(): Builder
     {
         // The blog editor uses the same signed-in access. Drafts and archives stay hidden.
@@ -55,32 +61,13 @@ class PortfolioController extends BaseController
         return $response;
     }
 
-    private function getSeoArray(SEOData $seoData): array
-    {
-        return [
-            'title'           => $seoData->title,
-            'description'     => $seoData->description,
-            'author'          => $seoData->author,
-            'image'           => $seoData->image ? url($seoData->image) : null,
-            'url'             => $seoData->url,
-            'type'            => $seoData->type,
-            'site_name'       => $seoData->site_name,
-            'twitter_card'    => $seoData->twitter_card,
-            'twitter_site'    => $seoData->twitter_site,
-            'twitter_creator' => $seoData->twitter_creator,
-            'robots'          => $seoData->robots,
-            'locale'          => $seoData->locale,
-        ];
-    }
-
-    public function home()
+    public function home(): Response
     {
         $articles = $this->visibleArticles()
-            ->with(['categories', 'tags'])
             ->latest('published_at')
             ->take(4)
             ->get()
-            ->map(function ($article) {
+            ->map(function (Article $article): array {
                 return [
                     'slug'        => $article->slug,
                     'title'       => $article->title,
@@ -99,7 +86,7 @@ class PortfolioController extends BaseController
                     'title'   => $role->position,
                     'logo'    => $role->logo,
                     'start'   => $role->start_date->format('Y'),
-                    'end'     => $role->current ? 'Present' : $role->end_date->format('Y'),
+                    'end'     => $role->endLabel('Y'),
                 ];
             });
 
@@ -109,8 +96,7 @@ class PortfolioController extends BaseController
         ])->get()->keyBy('key');
 
         // Get featured photos for the hero section
-        $featuredPhotos = $this->photoService->getFeatured()
-            ->take(5)
+        $featuredPhotos = $this->photoService->getFeatured(limit: 5)
             ->map(function ($photo) {
                 // Use the first image from gallery, or cover_image as fallback
                 $imageUrl      = null;
@@ -126,7 +112,7 @@ class PortfolioController extends BaseController
                     'src'         => $imageUrl,
                     'alt'         => $photo->title.' - Featured photography',
                     'title'       => $photo->title,
-                    'description' => $photo->short_description ?? substr($photo->description, 0, 50).'...',
+                    'description' => $photo->short_description ?? mb_substr($photo->description ?? '', 0, 50).'...',
                     'slug'        => $photo->slug,
                 ];
             })
@@ -170,23 +156,21 @@ class PortfolioController extends BaseController
             'socialLinks'    => $socialLinks,
             'siteSettings'   => $siteSettings,
             'featuredPhotos' => $featuredPhotos,
-            'seo'            => $this->getSeoArray($seoData),
+            'seo'            => $seoData->toPageProps(),
             'jsonLd'         => $jsonLd,
         ]);
     }
 
-    public function about()
+    public function about(): InertiaResponse
     {
-        $socialLinks  = SocialLink::active()->about()->ordered()->get();
-        $siteSettings = SiteSetting::whereIn('key', [
-            'about_title', 'about_description', 'portrait_image', 'author_name', 'author_bio',
-        ])->get()->keyBy('key');
+        $portrait = SiteSetting::query()->public()->where('key', 'portrait_image')->value('value');
+        $portrait = is_string($portrait) && trim($portrait) !== '' ? $portrait : null;
 
         $seoData = new SEOData(
             title: 'About - '.config('seo.site_name', config('app.name')),
             description: 'Learn about Karthick, a software developer and founder based in Bangalore. Building technologies that empower people to explore the world on their own terms.',
             author: config('seo.author', 'Karthick'),
-            image: $siteSettings->get('portrait_image')?->value ?? config('seo.image'),
+            image: $portrait ?? config('seo.image'),
             url: url('/about'),
             type: 'profile',
             site_name: config('seo.site_name', config('app.name')),
@@ -197,12 +181,13 @@ class PortfolioController extends BaseController
             locale: config('seo.locale', 'en_US'),
         );
 
+        $seo    = $seoData->toPageProps();
         $jsonLd = [
             '@context'  => 'https://schema.org',
             '@type'     => 'Person',
             'name'      => 'Karthick',
             'url'       => url('/about'),
-            'image'     => $siteSettings->get('portrait_image')?->value ?? config('seo.image'),
+            'image'     => $seo['image'],
             'jobTitle'  => 'Software Developer & Founder',
             'worksFor'  => [
                 '@type' => 'Organization',
@@ -216,21 +201,19 @@ class PortfolioController extends BaseController
         ];
 
         return Inertia::render('frontend::about', [
-            'portraitImage' => $siteSettings->get('portrait_image')?->value ?? '/images/about.jpg',
-            'socialLinks'   => $socialLinks,
-            'siteSettings'  => $siteSettings,
-            'seo'           => $this->getSeoArray($seoData),
+            'portraitImage' => $portrait ?? '/images/about.jpg',
+            'seo'           => $seo,
             'jsonLd'        => $jsonLd,
         ]);
     }
 
-    public function articles()
+    public function articles(): Response
     {
         $articles = $this->visibleArticles()
             ->with(['categories', 'tags'])
             ->latest('published_at')
             ->get()
-            ->map(function ($article) {
+            ->map(function (Article $article): array {
                 return [
                     'slug'        => $article->slug,
                     'title'       => $article->title,
@@ -259,11 +242,11 @@ class PortfolioController extends BaseController
 
         return $this->renderArticlePage('frontend::articles/index', [
             'articles' => $articles,
-            'seo'      => $this->getSeoArray($seoData),
+            'seo'      => $seoData->toPageProps(),
         ]);
     }
 
-    public function showArticle($slug)
+    public function showArticle(string $slug): Response
     {
         $article = $this->visibleArticles()
             ->with(['categories', 'tags', 'seo', 'featuredImageMedia', 'comments' => function ($query) {
@@ -287,15 +270,15 @@ class PortfolioController extends BaseController
             $seoData->robots = 'noindex, nofollow';
         }
 
-        $canonicalUrl  = $seoData->url ?? $articleUrl;
-        $featuredImage = $seoData->image ? url($seoData->image) : null;
+        $seo          = $seoData->toPageProps();
+        $canonicalUrl = $seo['url'] ?? $articleUrl;
 
         $jsonLd = [
             '@context'      => 'https://schema.org',
             '@type'         => 'Article',
             'headline'      => $seoData->title ?? $article->title,
             'description'   => $seoData->description ?? $article->excerpt,
-            'image'         => $featuredImage,
+            'image'         => $seo['image'],
             'url'           => $canonicalUrl,
             'datePublished' => $publishedAt,
             'dateModified'  => $modifiedAt,
@@ -315,31 +298,34 @@ class PortfolioController extends BaseController
             ],
         ];
 
+        /** @var Media|null $image */
+        $image = $article->featuredImageMedia;
+
         return $this->renderArticlePage('frontend::articles/show', [
             'article' => [
                 'slug'         => $article->slug,
                 'title'        => $article->title,
-                'content'      => app(\Modules\Media\Support\PublicImageSources::class)->html($article->content ?? ''),
+                'content'      => app(PublicImageSources::class)->html($article->content ?? ''),
                 'description'  => $article->excerpt,
                 'date'         => $article->published_at->toISOString(),
                 'preview'      => $this->articlePreview($article),
                 'author'       => $authorName,
-                'image'        => $article->featuredImageMedia ? [
-                    'src'     => $article->featuredImageMedia->imageUrl('content'),
-                    'fullSrc' => $article->featuredImageMedia->getUrl(),
-                    'alt'     => $article->featuredImageMedia->alt ?: $article->title,
+                'image'        => $image ? [
+                    'src'     => $image->imageUrl('content'),
+                    'fullSrc' => $image->getUrl(),
+                    'alt'     => $image->alt ?: $article->title,
                 ] : null,
                 'categories'   => $article->categories,
                 'tags'         => $article->tags,
                 'comments'     => $article->comments,
                 'reading_time' => $article->reading_time_minutes,
             ],
-            'seo'     => $this->getSeoArray($seoData),
+            'seo'     => $seo,
             'jsonLd'  => $jsonLd,
         ]);
     }
 
-    public function speaking()
+    public function speaking(): InertiaResponse
     {
         $events = $this->speakingEventService->getPublishedForFrontend();
 
@@ -360,20 +346,7 @@ class PortfolioController extends BaseController
 
         return Inertia::render('frontend::speaking', [
             'events' => $events,
-            'seo'    => $this->getSeoArray($seoData),
-        ]);
-    }
-
-    public function contact()
-    {
-        $socialLinks  = SocialLink::active()->ordered()->get();
-        $siteSettings = SiteSetting::whereIn('key', [
-            'contact_email', 'contact_phone', 'contact_address',
-        ])->get()->keyBy('key');
-
-        return Inertia::render('frontend::contact', [
-            'socialLinks'  => $socialLinks,
-            'siteSettings' => $siteSettings,
+            'seo'    => $seoData->toPageProps(),
         ]);
     }
 }
