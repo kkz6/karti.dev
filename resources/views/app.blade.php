@@ -48,20 +48,12 @@
         <link rel="icon" href="{{ config('site.public.favicon', '/favicon.ico') }}" sizes="any" inertia="site-favicon">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-        @routes
+        @unless (data_get($page, 'props.ziggy.routes'))
+            @routes
+        @endunless
         @viteReactRefresh
-        @if (count(explode('::', $page['component'])) > 1)
-            @php
-                $module = explode('::', $page['component'])[0];
-
-                $moduleLower = strtolower($module);
-
-                $path = explode('::', $page['component'])[1];
-            @endphp
-            @vite(['resources/js/app.tsx', "modules/$moduleLower/resources/js/pages/$path.tsx"])
-        @else
-            @vite(['resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
-        @endif
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&amp;family=Inter:ital,wght@0,100..900;1,100..900&amp;family=Space+Grotesk:wght@400..700&amp;family=JetBrains+Mono:wght@400..700&amp;display=swap">
+        @vite('resources/js/app.tsx')
         @inertiaHead
         @if (app(\Modules\Analytics\Services\PublicPageTracking::class)->allows(request()))
         <script async src="https://www.googletagmanager.com/gtag/js?id=G-ZB97KEKN54"></script>

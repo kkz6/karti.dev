@@ -1,12 +1,25 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Shared\Http\Middleware;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\File;
 use Inertia\Middleware;
 use Modules\Analytics\Services\PublicPageTracking;
+use Modules\Auth\Models\User;
+use Modules\Billing\Events\InvoiceDeliveryUpdated;
+use Modules\Billing\Models\CreditNote;
+use Modules\Billing\Models\Customer;
+use Modules\Billing\Models\Invoice;
+use Modules\Billing\Models\Payment;
+use Modules\Billing\Models\RecurringInvoice;
+use Modules\Billing\Models\TaxRate;
+use Modules\Billing\Settings\BillingSettings;
+use Modules\Shared\Support\FlashNotifications;
 use Tighten\Ziggy\Ziggy;
 
 class HandleInertiaRequests extends Middleware
@@ -50,77 +63,80 @@ class HandleInertiaRequests extends Middleware
             'mediaLibrary' => [
                 'defaultDisk' => config('mediable.default_disk'),
             ],
-            'notifications'  => fn () => \Modules\Shared\Support\FlashNotifications::from($request),
+            'notifications'  => fn () => FlashNotifications::from($request),
             'settingsSaved'  => fn () => $request->session()->get('settings_saved', false),
             'newsletterForm' => fn () => [
-                'started_at' => \Illuminate\Support\Facades\Crypt::encryptString((string) now()->timestamp),
+                'started_at' => Crypt::encryptString((string) now()->timestamp),
             ],
             'newsletterStatus' => fn () => $request->session()->get('newsletter_status'),
             'auth'             => [
                 'user' => $request->user(),
             ],
-            'billingRealtime' => \Modules\Billing\Events\InvoiceDeliveryUpdated::enabled(),
-            'billingAccess'   => [
-                'viewImports'        => ($request->user()?->hasRole('super-admin') ?? false) || ($request->user()?->can('import billing data') ?? false),
-                'viewCredits'        => $request->user()?->can('viewAny', \Modules\Billing\Models\CreditNote::class) ?? false,
-                'viewReconciliation' => ($request->user()?->hasRole('super-admin') ?? false) || ($request->user()?->can('view payment reconciliation') ?? false),
-                'viewRecurring'      => ($request->user()?->can('viewAny', \Modules\Billing\Models\RecurringInvoice::class) ?? false) && ($request->user()?->can('viewAny', \Modules\Billing\Models\Invoice::class) ?? false),
-                'viewPayments'       => ($request->user()?->can('viewAny', \Modules\Billing\Models\Payment::class) ?? false) && ($request->user()?->can('view', new \Modules\Billing\Models\Payment) ?? false),
-                'viewInvoices'       => $request->user()?->can('viewAny', \Modules\Billing\Models\Invoice::class) ?? false,
-                'viewCustomers'      => $request->user()?->can('viewAny', \Modules\Billing\Models\Customer::class) ?? false,
-                'viewTaxRates'       => $request->user()?->can('viewAny', \Modules\Billing\Models\TaxRate::class) ?? false,
-                'viewSettings'       => $request->user()?->can('view', \Modules\Billing\Settings\BillingSettings::class) ?? false,
-            ],
-            'route' => [
+            'billingRealtime' => fn (): bool => InvoiceDeliveryUpdated::enabled(),
+            'billingAccess'   => fn (): array => $this->billingAccess($request->user()),
+            'route'           => [
                 'name' => $request->route()?->getName(),
             ],
             'ziggy' => fn (): array => [
-                ...(new Ziggy)->toArray(),
+                ...($request->header('X-Inertia') || ! config('inertia.ssr.enabled')
+                    ? ['url' => url('/')]
+                    : (new Ziggy)->toArray()),
                 'location' => $request->url(),
             ],
             'sidebarOpen'  => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
-            'translations' => function () {
-                $translations = collect();
-                $locale       = app()->getLocale();
-
-                // Get main app translations
-                $appLangPath = base_path('lang/'.$locale);
-                if (File::exists($appLangPath)) {
-                    $translations = $translations->merge(
-                        collect(File::allFiles($appLangPath))
-                            ->flatMap(function ($file) {
-                                $translation = File::getRequire($file->getRealPath());
-
-                                return is_array($translation)
-                                    ? Arr::dot($translation, $file->getBasename('.'.$file->getExtension()).'.')
-                                    : [];
-                            })
-                    );
-                }
-
-                // Get module translations
-                $modulesPath = base_path('modules');
-                if (File::exists($modulesPath)) {
-                    $modules = collect(File::directories($modulesPath));
-                    foreach ($modules as $module) {
-                        $moduleLangPath = $module.'/resources/lang/'.$locale;
-                        if (File::exists($moduleLangPath)) {
-                            $translations = $translations->merge(
-                                collect(File::allFiles($moduleLangPath))
-                                    ->flatMap(function ($file) use ($module) {
-                                        $translation = File::getRequire($file->getRealPath());
-
-                                        return is_array($translation)
-                                            ? Arr::dot($translation, basename($module).'.'.$file->getBasename('.'.$file->getExtension()).'.')
-                                            : [];
-                                    })
-                            );
-                        }
-                    }
-                }
-
-                return $translations;
-            },
+            'translations' => fn (): array => $this->translations(app()->getLocale()),
         ];
+    }
+
+    /** @return array<string, bool> */
+    private function billingAccess(?User $user): array
+    {
+        $admin    = $user?->hasRole('super-admin') ?? false;
+        $invoices = $user?->can('viewAny', Invoice::class) ?? false;
+
+        return [
+            'viewImports'        => $admin || $user?->can('import billing data'),
+            'viewCredits'        => $user?->can('viewAny', CreditNote::class) ?? false,
+            'viewReconciliation' => $admin || $user?->can('view payment reconciliation'),
+            'viewRecurring'      => $invoices && $user->can('viewAny', RecurringInvoice::class),
+            'viewPayments'       => $user?->can('viewAny', Payment::class) && $user->can('view', new Payment),
+            'viewInvoices'       => $invoices,
+            'viewCustomers'      => $user?->can('viewAny', Customer::class) ?? false,
+            'viewTaxRates'       => $user?->can('viewAny', TaxRate::class) ?? false,
+            'viewSettings'       => $user?->can('view', BillingSettings::class) ?? false,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function translations(string $locale): array
+    {
+        // Modular already registers the modules with translation directories.
+        $paths = ['' => lang_path()];
+        foreach (app('translator')->getLoader()->namespaces() as $namespace => $path) {
+            if (str_starts_with($path, base_path('modules').DIRECTORY_SEPARATOR)) {
+                $paths[$namespace.'.'] = $path;
+            }
+        }
+
+        $messages = [];
+        foreach ($paths as $prefix => $path) {
+            $directory = $path.'/'.$locale;
+            if (! File::isDirectory($directory)) {
+                continue;
+            }
+
+            foreach (File::allFiles($directory) as $file) {
+                if ($file->getExtension() !== 'php') {
+                    continue;
+                }
+
+                $lines = File::getRequire($file->getRealPath());
+                if (is_array($lines)) {
+                    $messages = array_replace($messages, Arr::dot($lines, $prefix.$file->getBasename('.php').'.'));
+                }
+            }
+        }
+
+        return $messages;
     }
 }

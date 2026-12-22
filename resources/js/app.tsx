@@ -1,12 +1,21 @@
 import '@shared/../css/app.css';
 
+import type { Page } from '@inertiajs/core';
 import { createInertiaApp, router } from '@inertiajs/react';
 import { AppNotifications } from '@shared/components/app-notifications';
 import { initializeTheme } from '@shared/hooks/use-appearance';
 import { formatDocumentTitle } from '@shared/lib/site-metadata';
 import type { SiteSettings } from '@shared/types/site-settings';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
-import { createRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
+import { type Config, route } from 'ziggy-js';
+
+// Some page modules create navigation links as soon as their imports resolve.
+const initialPage: Page = JSON.parse(document.getElementById('app')!.dataset.page!);
+const ziggy = initialPage.props.ziggy as Config;
+if (ziggy?.routes) {
+    Object.assign(globalThis, { route, Ziggy: { ...ziggy, location: undefined } });
+}
 
 let siteName = 'karti.dev';
 let hasSeo = false;
@@ -17,6 +26,7 @@ router.on('navigate', ({ detail }) => {
 });
 
 createInertiaApp({
+    page: initialPage,
     title: (title) => formatDocumentTitle(title, siteName, hasSeo),
     resolve: (name) => {
         if (name.includes('::')) {
@@ -34,14 +44,14 @@ createInertiaApp({
         const shared = props.initialPage.props;
         siteName = (shared.site as SiteSettings).name;
         hasSeo = Boolean(shared.seo);
-        const root = createRoot(el);
-
-        root.render(
+        const content = (
             <>
                 <App {...props} />
                 <AppNotifications initial={shared.notifications} />
-            </>,
+            </>
         );
+        if (el.hasChildNodes()) hydrateRoot(el, content);
+        else createRoot(el).render(content);
     },
     progress: {
         color: '#0D9488',

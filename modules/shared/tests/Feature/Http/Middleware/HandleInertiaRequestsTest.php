@@ -1,7 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Modules\Auth\Models\User;
 use Modules\Shared\Http\Middleware\HandleInertiaRequests;
@@ -81,7 +85,7 @@ test('middleware handles missing language files gracefully', function () {
 
 test('middleware handles active module translations', function () {
     // Mock the request to have an active module
-    $this->mock(\Illuminate\Http\Request::class, function ($mock) {
+    $this->mock(Request::class, function ($mock) {
         $mock->shouldReceive('route')
             ->andReturn((object) ['getPrefix' => fn () => 'auth']);
     });
@@ -129,87 +133,61 @@ test('middleware handles routes without prefixes', function () {
     );
 });
 
-test('middleware loads language files when they exist', function () {
-    // Clear cache first
-    cache()->forget('translations.en');
+test('middleware shares flattened application messages and skips invalid translation files', function () {
+    $directory = sys_get_temp_dir().'/translations-'.bin2hex(random_bytes(8));
+    $original  = lang_path();
 
-    // Create temporary language files
-    $langPath = base_path('lang/en');
-    File::ensureDirectoryExists($langPath);
+    try {
+        File::ensureDirectoryExists($directory.'/en');
+        File::put($directory.'/en/sample.php', "<?php return ['form' => ['required' => 'Required']];");
+        File::put($directory.'/en/invalid.php', "<?php return 'invalid content';");
+        app()->useLangPath($directory);
 
-    $validationContent = "<?php\nreturn ['required' => 'This field is required'];";
-    file_put_contents("{$langPath}/validation.php", $validationContent);
-
-    app()->setLocale('en');
-
-    Route::middleware(['web', HandleInertiaRequests::class])
-        ->get('/test-route', function () {
-            return inertia('TestPage');
-        });
-
-    $response = $this->get('/test-route');
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->has('translations')
-    );
-
-    // Clean up
-    File::deleteDirectory(base_path('lang'));
+        $this->get(route('login'))->assertOk()->assertInertia(fn ($page) => $page
+            ->where('translations', fn ($values) => $values->get('sample.form.required') === 'Required' && ! $values->has('invalid'))
+        );
+    } finally {
+        app()->useLangPath($original);
+        File::deleteDirectory($directory);
+    }
 });
 
-test('middleware loads module language files for active module', function () {
-    // Clear cache first
-    cache()->forget('translations.en');
+test('module translations use the current locale', function (string $locale, string $label) {
+    $this->withUnencryptedCookie('locale', $locale)->get(route('login'))->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('translations', fn ($values) => $values->get('table.table.actions_button') === $label)
+        );
+})->with([['en', 'Actions'], ['ja', 'アクション']]);
 
-    // Create temporary module language files
-    $moduleLangPath = base_path('modules/auth/resources/lang/en');
-    File::ensureDirectoryExists($moduleLangPath);
+test('partial visits skip billing checks when the sidebar is omitted', function () {
+    $user   = User::factory()->create();
+    $checks = 0;
+    Gate::before(function () use (&$checks) {
+        $checks++;
+    });
+    Route::middleware('web')->get('/sidebar-test', fn () => inertia('TestPage', ['value' => 42]));
 
-    $moduleContent = "<?php\nreturn ['title' => 'Authentication Module'];";
-    file_put_contents("{$moduleLangPath}/general.php", $moduleContent);
-
-    app()->setLocale('en');
-
-    Route::middleware(['web', HandleInertiaRequests::class])
-        ->name('auth::test')
-        ->get('/test-route', function () {
-            return inertia('TestPage');
-        });
-
-    $response = $this->get('/test-route');
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->has('translations')
-    );
-
-    // Clean up
-    File::deleteDirectory(base_path('modules/auth/resources/lang'));
+    $this->actingAs($user)->withHeaders([
+        'X-Inertia'                   => 'true',
+        'X-Inertia-Version'           => $this->middleware->version(request()),
+        'X-Inertia-Partial-Component' => 'TestPage',
+        'X-Inertia-Partial-Data'      => 'value',
+    ])->get('/sidebar-test')->assertOk()->assertJsonPath('props.value', 42)->assertJsonMissingPath('props.billingAccess');
+    expect($checks)->toBe(0);
 });
 
-test('middleware handles non-array language file content', function () {
-    // Create language files with non-array content
-    $langPath = base_path('lang/en');
-    File::ensureDirectoryExists($langPath);
+test('route definitions are shared once for the initial server render', function () {
+    config(['inertia.ssr.enabled' => true]);
+    $request = Request::create('/login');
+    expect($this->middleware->share($request)['ziggy']()['routes'])->toHaveKey('login');
 
-    $invalidContent = "<?php\nreturn 'invalid content';";
-    file_put_contents("{$langPath}/validation.php", $invalidContent);
+    $request->headers->set('X-Inertia', 'true');
+    expect($this->middleware->share($request)['ziggy']())->toBe([
+        'url'      => url('/'),
+        'location' => $request->url(),
+    ]);
 
-    app()->setLocale('en');
-
-    Route::middleware(['web', HandleInertiaRequests::class])
-        ->get('/test-route', function () {
-            return inertia('TestPage');
-        });
-
-    $response = $this->get('/test-route');
-
-    $response->assertOk();
-    $response->assertInertia(fn ($page) => $page
-        ->has('translations')
-    );
-
-    // Clean up
-    File::deleteDirectory(base_path('lang'));
+    $request->headers->remove('X-Inertia');
+    config(['inertia.ssr.enabled' => false]);
+    expect($this->middleware->share($request)['ziggy']())->not->toHaveKey('routes');
 });

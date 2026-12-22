@@ -28,7 +28,7 @@ export interface SharedData {
     name: string;
     quote: { message: string; author: string };
     auth: Auth;
-    ziggy: Config & { location: string };
+    ziggy: Pick<Config, 'url'> & Partial<Omit<Config, 'location'>> & { location: string };
     sidebarOpen: boolean;
     [key: string]: unknown;
 }
