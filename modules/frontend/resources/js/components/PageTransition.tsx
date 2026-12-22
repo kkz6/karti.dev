@@ -1,27 +1,12 @@
-import { usePage } from '@inertiajs/react'
-import { motion, useReducedMotion } from 'framer-motion'
-import type { ReactNode } from 'react'
+import { usePage } from '@inertiajs/react';
+import type { ReactNode } from 'react';
 
-/**
- * Fades and lifts the page body on each Inertia navigation. Keyed on the URL so
- * a route change remounts the subtree and replays the animation.
- */
 export function PageTransition({ children }: { children: ReactNode }) {
-    const { url } = usePage()
-    const reduceMotion = useReducedMotion()
-
-    if (reduceMotion) {
-        return <>{children}</>
-    }
+    const { url } = usePage();
 
     return (
-        <motion.div
-            key={url}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        >
+        <div key={url} className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-[450ms]">
             {children}
-        </motion.div>
-    )
+        </div>
+    );
 }

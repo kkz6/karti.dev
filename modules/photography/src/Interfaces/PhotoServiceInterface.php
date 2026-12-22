@@ -29,7 +29,9 @@ interface PhotoServiceInterface extends BaseServiceInterface
      *
      * @return Collection<int, Photo>
      */
-    public function getFeatured(): Collection;
+    public function getFeatured(?int $limit = null): Collection;
+
+    public function findPublishedBySlug(string $slug): ?Photo;
 
     /**
      * Create a new photo gallery

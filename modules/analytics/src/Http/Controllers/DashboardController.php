@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Analytics\Http\Controllers;
 
 use Illuminate\Routing\Controller;
@@ -15,9 +17,9 @@ class DashboardController extends Controller
     public function index(DashboardOverview $overview, BillingDashboard $billing): Response
     {
         return Inertia::render('dashboard', [
-            'overview'         => $overview->get(),
-            'billing'          => Gate::allows('viewAny', Invoice::class) ? $billing->get() : null,
-            'canCreateInvoice' => Gate::allows('create', Invoice::class),
+            'overview'         => fn () => $overview->get(),
+            'billing'          => fn () => Gate::allows('viewAny', Invoice::class) ? $billing->get() : null,
+            'canCreateInvoice' => fn () => Gate::allows('create', Invoice::class),
         ]);
     }
 }

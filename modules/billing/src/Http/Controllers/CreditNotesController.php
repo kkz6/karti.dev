@@ -1,19 +1,26 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Http\Controllers;
 
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use Inertia\Response;
 use Modules\Billing\Actions\ManageCreditNotes;
+use Modules\Billing\Actions\UpdateCreditNote;
+use Modules\Billing\Http\Requests\UpdateCreditNoteRequest;
 use Modules\Billing\Models\CreditAllocation;
 use Modules\Billing\Models\CreditNote;
 use Modules\Billing\Models\CreditRefund;
 use Modules\Billing\Models\Invoice;
-use Modules\Billing\Services\CreditNotePresentation;
-use Modules\Billing\Services\InvoiceBalance;
-use Modules\Billing\Services\InvoiceCalculator;
+use Modules\Billing\Models\PaymentMethod;
+use Modules\Billing\Services\CreditNotePdf;
 use Modules\Billing\Support\PaymentMethods;
+use Modules\Billing\Tables\CreditNotes;
+use Modules\Billing\ViewModels\CreditNoteDetailsViewModel;
 use Modules\Shared\Http\Controllers\BaseController;
 
 class CreditNotesController extends BaseController
@@ -21,10 +28,11 @@ class CreditNotesController extends BaseController
     public function pdf(Request $request, CreditNote $creditNote)
     {
         $this->authorize('view', $creditNote);
-        $this->authorize('view', Invoice::findOrFail($creditNote->invoice_id));
-        $this->authorize('download', Invoice::findOrFail($creditNote->invoice_id));
+        $invoice = Invoice::findOrFail($creditNote->invoice_id);
+        $this->authorize('view', $invoice);
+        $this->authorize('download', $invoice);
         try {
-            $doc=app(\Modules\Billing\Services\CreditNotePdf::class)->document($creditNote);
+            $doc=app(CreditNotePdf::class)->document($creditNote);
         } catch (\Throwable $e) {
             report($e);
 
@@ -39,7 +47,7 @@ class CreditNotesController extends BaseController
         $this->authorize('viewAny', CreditNote::class);
         $this->authorize('view', new Invoice);
 
-        return Inertia::render('billing::credits/index', ['table'=>\Modules\Billing\Tables\CreditNotes::make()->setRequest($request), 'canViewInvoices'=>$request->user()->can('viewAny', Invoice::class)]);
+        return Inertia::render('billing::credits/index', ['table'=>CreditNotes::make()->setRequest($request), 'canViewInvoices'=>$request->user()->can('viewAny', Invoice::class)]);
     }
 
     public function store(Request $request, Invoice $invoice, ManageCreditNotes $action)
@@ -52,40 +60,22 @@ class CreditNotesController extends BaseController
         return to_route('admin.credit-notes.show', $credit)->with('billing_message', 'Credit note draft created. Review and issue before allocating or refunding.');
     }
 
-    public function show(Request $request, CreditNote $creditNote, ManageCreditNotes $action)
+    public function show(Request $request, CreditNote $creditNote, CreditNoteDetailsViewModel $details): Response
     {
         $this->authorize('view', $creditNote);
-        $this->authorize('view', Invoice::findOrFail($creditNote->invoice_id));
-        $review     =null;
-        $reviewError=null;
-        if ($creditNote->status === 'draft') {
-            try {
-                $review=$action->review($creditNote);
-            } catch (\Illuminate\Validation\ValidationException $e) {
-                $reviewError=collect($e->errors())->flatten()->first();
-            }
-        }
-        $invoices=Invoice::where('customer_id', $creditNote->customer_id)->where('currency', $creditNote->currency)->where('status', 'issued')->with(['payments', 'creditAllocations.creditNote'])->get()->filter(fn ($i) =>app(InvoiceBalance::class)->data($i)['can_receive'])->map(fn ($i) =>['id'=>$i->id, 'number'=>$i->formatted_number, 'balance'=>app(InvoiceBalance::class)->data($i)['balance']])->values();
-        $data    =app(CreditNotePresentation::class)->data($creditNote);
-        if ($review) {
-            $data['subtotal']=InvoiceCalculator::money((string) $review['allocation']['subtotal_minor'], $creditNote->currency_precision);
-            $data['taxes']   =array_map(fn ($t) =>['name'=>$t['name'], 'percentage'=>$t['percentage'], 'amount'=>InvoiceCalculator::money((string) $t['amount_minor'], $creditNote->currency_precision)], $review['allocation']['taxes']);
-        }
+        $source = Invoice::findOrFail($creditNote->invoice_id);
+        $this->authorize('view', $source);
 
-        return Inertia::render('billing::credits/show', ['credit'=>$data, 'reviewToken'=>$review['token'] ?? null, 'reviewError'=>$reviewError, 'invoices'=>$invoices, 'allocations'=>$creditNote->allocations()->latest('id')->get()->map(fn ($a) =>['id'=>$a->id, 'invoice_id'=>$a->invoice_id, 'amount'=>InvoiceCalculator::money((string) $a->amount_minor, $creditNote->currency_precision), 'reversed_at'=>$a->reversed_at?->toIso8601String(), 'reversal_reason'=>$a->reversal_reason, 'actor'=>$a->actor_name]), 'refunds'=>$creditNote->refunds()->latest('id')->get()->map(fn ($x) =>['id'=>$x->id, 'amount'=>InvoiceCalculator::money((string) $x->amount_minor, $creditNote->currency_precision), 'refund_date'=>$x->refund_date->format('Y-m-d'), 'method'=>$x->method_label, 'reference'=>$x->reference, 'reason'=>$x->reason, 'reversed_at'=>$x->reversed_at?->toIso8601String(), 'reversal_reason'=>$x->reversal_reason, 'actor'=>$x->actor_name]), 'methods'=>PaymentMethods::options(), 'can'=>collect(['update', 'issue', 'allocate', 'reverse allocation', 'refund', 'cancel'])->mapWithKeys(fn ($ability) =>[$ability=>$request->user()->can($ability, $creditNote)])->all(), 'today'=>now(app(\Modules\Billing\Settings\BillingSettings::class)->timezone)->format('Y-m-d'), 'message'=>$request->session()->get('billing_message')]);
+        return Inertia::render('billing::credits/show', $details->data($request, $creditNote, $source));
     }
 
-    public function update(Request $request, CreditNote $creditNote, ManageCreditNotes $action)
+    public function update(UpdateCreditNoteRequest $request, CreditNote $creditNote, UpdateCreditNote $action): RedirectResponse
     {
-        $this->authorize('update', $creditNote);
-        $data=$request->validate(['version'=>['required', 'integer'], 'reason'=>['required', 'string', 'min:3', 'max:2000']]);
-        \Illuminate\Support\Facades\DB::transaction(function () use ($creditNote, $data) {
-            $locked=CreditNote::whereKey($creditNote->id)->lockForUpdate()->firstOrFail();
-            abort_unless($locked->status === 'draft', 409);
-            if ($locked->version !== (int) $data['version']) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['version'=>'Credit changed. Reload before editing.']);
-            }$locked->update(['reason'=>$data['reason'], 'version'=>$locked->version + 1]);
-        });
+        $action->handle(
+            note: $creditNote,
+            version: (int) $request->validated('version'),
+            reason: $request->validated('reason'),
+        );
 
         return back()->with('billing_message', 'Draft credit reason updated.');
     }
@@ -124,7 +114,7 @@ class CreditNotesController extends BaseController
     {
         $this->authorize('refund', $creditNote);
         $data                =$request->validate(['amount'=>['required', 'string', 'max:24', 'regex:/^\d+(?:\.\d{1,4})?$/'], 'refund_date'=>['required', 'date_format:Y-m-d'], 'method'=>['required', Rule::in(array_column(PaymentMethods::options(false), 'value'))], 'reference'=>['nullable', 'string', 'max:255'], 'reason'=>['required', 'string', 'min:3', 'max:2000'], 'request_key'=>['required', 'uuid']]);
-        $data['method_label']=\Modules\Billing\Models\PaymentMethod::where('code', $data['method'])->firstOrFail()->name;
+        $data['method_label']=PaymentMethod::where('code', $data['method'])->firstOrFail()->name;
         $action->refund($creditNote, $data, $request->user());
 
         return back()->with('billing_message', 'Refund already made was recorded. No external provider refund was initiated.');

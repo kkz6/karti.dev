@@ -24,9 +24,13 @@ test('admin form pages use shared calendars, never native date/time inputs', () 
             );
         }
     }
-    for (const module of ['projects', 'speaking']) {
+    for (const [module, form] of [
+        ['projects', 'ProjectForm'],
+        ['speaking', 'SpeakingEventForm'],
+    ]) {
+        assert.match(read(`modules/${module}/resources/js/components/${form}.tsx`), /<DateField \{\.\.\.field\}/);
         for (const page of ['create', 'edit']) {
-            assert.match(read(`modules/${module}/resources/js/pages/${page}.tsx`), /<DateField \{\.\.\.field\}/);
+            assert.match(read(`modules/${module}/resources/js/pages/${page}.tsx`), new RegExp(`components/${form}`));
         }
     }
 });

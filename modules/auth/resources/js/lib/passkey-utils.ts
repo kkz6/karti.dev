@@ -129,55 +129,10 @@ export function canUsePasskeys(): boolean {
 /**
  * Format passkey creation options for the browser
  */
-interface RegistrationOptionsInput {
-    challenge: string;
-    user: {
-        id: string;
-        [key: string]: unknown;
-    };
-    excludeCredentials?: Array<{
-        id: string;
-        [key: string]: unknown;
-    }>;
-    [key: string]: unknown;
+export function formatRegistrationOptions(options: PublicKeyCredentialCreationOptionsJSON): PublicKeyCredentialCreationOptionsJSON {
+    return { ...options, excludeCredentials: options.excludeCredentials ?? [] };
 }
 
-export function formatRegistrationOptions(options: RegistrationOptionsInput): PublicKeyCredentialCreationOptionsJSON {
-    return {
-        ...options,
-        challenge: options.challenge,
-        user: {
-            ...options.user,
-            id: options.user.id,
-        },
-        excludeCredentials:
-            options.excludeCredentials?.map((cred) => ({
-                ...cred,
-                id: cred.id,
-            })) || [],
-    };
-}
-
-/**
- * Format passkey authentication options for the browser
- */
-interface AuthenticationOptionsInput {
-    challenge: string;
-    allowCredentials?: Array<{
-        id: string;
-        [key: string]: unknown;
-    }>;
-    [key: string]: unknown;
-}
-
-export function formatAuthenticationOptions(options: AuthenticationOptionsInput): PublicKeyCredentialRequestOptionsJSON {
-    return {
-        ...options,
-        challenge: options.challenge,
-        allowCredentials:
-            options.allowCredentials?.map((cred) => ({
-                ...cred,
-                id: cred.id,
-            })) || [],
-    };
+export function formatAuthenticationOptions(options: PublicKeyCredentialRequestOptionsJSON): PublicKeyCredentialRequestOptionsJSON {
+    return { ...options, allowCredentials: options.allowCredentials ?? [] };
 }

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Services;
 
 use Brick\Math\BigInteger;
@@ -9,7 +11,7 @@ class CreditBalance
 {
     public function used(CreditNote $note): BigInteger
     {
-        $note->loadMissing(['allocations', 'refunds']);
+        $note->loadMissing('allocations');
         $used=BigInteger::zero();
         foreach ($note->allocations as $a) {
             if (! $a->reversed_at) {
@@ -35,11 +37,29 @@ class CreditBalance
 
     public function available(CreditNote $note): BigInteger
     {
-        return $note->status === 'issued' ? BigInteger::of($note->total_minor)->minus($this->used($note))->minus($this->refunded($note)) : BigInteger::zero();
+        if ($note->status !== 'issued') {
+            return BigInteger::zero();
+        }
+
+        return $this->remaining($note, $this->used($note), $this->refunded($note));
     }
 
+    private function remaining(CreditNote $note, BigInteger $allocated, BigInteger $refunded): BigInteger
+    {
+        return BigInteger::of($note->total_minor)->minus($allocated)->minus($refunded);
+    }
+
+    /** @return array{allocated: string, refunded: string, available: string} */
     public function data(CreditNote $note): array
     {
-        return ['allocated'=>InvoiceCalculator::money((string) $this->used($note), $note->currency_precision), 'refunded'=>InvoiceCalculator::money((string) $this->refunded($note), $note->currency_precision), 'available'=>InvoiceCalculator::money((string) $this->available($note), $note->currency_precision)];
+        $allocated = $this->used($note);
+        $refunded  = $this->refunded($note);
+        $available = $note->status === 'issued' ? $this->remaining($note, $allocated, $refunded) : BigInteger::zero();
+
+        return [
+            'allocated' => InvoiceCalculator::money((string) $allocated, $note->currency_precision),
+            'refunded'  => InvoiceCalculator::money((string) $refunded, $note->currency_precision),
+            'available' => InvoiceCalculator::money((string) $available, $note->currency_precision),
+        ];
     }
 }

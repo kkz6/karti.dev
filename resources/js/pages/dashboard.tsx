@@ -4,6 +4,7 @@ import { PageContainer } from '@shared/components/page-container';
 import { PageHeader } from '@shared/components/page-header';
 import { Button } from '@shared/components/ui/button';
 import { ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@shared/components/ui/chart';
+import { useHydrated } from '@shared/hooks/use-hydrated';
 import AppLayout from '@shared/layouts/app-layout';
 import { type SharedData } from '@shared/types';
 import {
@@ -155,6 +156,7 @@ export default function Dashboard({
     canCreateInvoice?: boolean;
 }) {
     const { auth } = usePage<SharedData>().props;
+    const hydrated = useHydrated();
     const firstName = auth.user.name.trim().split(/\s+/)[0];
     const maxPageViews = Math.max(...overview.traffic.topPages.map((page) => page.views), 1);
     const hasTraffic = overview.traffic.chart.some((point) => point.views > 0 || point.visitors > 0);
@@ -459,7 +461,7 @@ export default function Dashboard({
                                     <span className="min-w-0 flex-1 truncate font-medium">{entry.title}</span>
                                     <span className="text-muted-foreground shrink-0 text-xs capitalize">{entry.status}</span>
                                     <time dateTime={entry.updatedAt ?? undefined} className="text-muted-foreground hidden shrink-0 text-xs sm:block">
-                                        {formatDate(entry.updatedAt)}
+                                        {hydrated ? formatDate(entry.updatedAt) : (entry.updatedAt?.slice(0, 10) ?? 'Recently')}
                                     </time>
                                 </Link>
                             ))}

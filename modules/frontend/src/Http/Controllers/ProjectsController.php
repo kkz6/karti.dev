@@ -1,33 +1,18 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Frontend\Http\Controllers;
 
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Media\Support\PublicImageSources;
 use Modules\Projects\Models\Project;
 use Modules\Seo\Support\SEOData;
 use Modules\Shared\Http\Controllers\BaseController;
 
 class ProjectsController extends BaseController
 {
-    private function getSeoArray(SEOData $seoData): array
-    {
-        return [
-            'title'           => $seoData->title,
-            'description'     => $seoData->description,
-            'author'          => $seoData->author,
-            'image'           => $seoData->image ? url($seoData->image) : null,
-            'url'             => $seoData->url,
-            'type'            => $seoData->type,
-            'site_name'       => $seoData->site_name,
-            'twitter_card'    => $seoData->twitter_card,
-            'twitter_site'    => $seoData->twitter_site,
-            'twitter_creator' => $seoData->twitter_creator,
-            'robots'          => $seoData->robots,
-            'locale'          => $seoData->locale,
-        ];
-    }
-
     public function index(): Response
     {
         $projects = Project::published()
@@ -47,7 +32,7 @@ class ProjectsController extends BaseController
                 ];
             })->toArray();
 
-        $logos = app(\Modules\Media\Support\PublicImageSources::class)->mediaForUrls(array_filter(array_column($projects, 'logo')));
+        $logos = app(PublicImageSources::class)->mediaForUrls(array_filter(array_column($projects, 'logo')));
         foreach ($projects as &$project) {
             if (isset($logos[$project['logo'] ?? ''])) {
                 $project['logo'] = $logos[$project['logo']]->imageUrl('thumb');
@@ -72,7 +57,7 @@ class ProjectsController extends BaseController
 
         return Inertia::render('frontend::projects', [
             'projects' => $projects,
-            'seo'      => $this->getSeoArray($seoData),
+            'seo'      => $seoData->toPageProps(),
         ]);
     }
 }

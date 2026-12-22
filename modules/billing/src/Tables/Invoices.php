@@ -9,12 +9,15 @@ use Illuminate\Support\Facades\Gate;
 use Modules\Billing\Enums\InvoiceStatus;
 use Modules\Billing\Enums\SettlementState;
 use Modules\Billing\Models\Invoice;
+use Modules\Billing\Models\Payment;
 use Modules\Billing\Services\InvoiceBalance;
 use Modules\Billing\Services\InvoiceCalculator;
 use Modules\Billing\Support\Currencies;
 use Modules\Table\Action;
 use Modules\Table\Columns;
+use Modules\Table\Enums\SortDirection;
 use Modules\Table\Filters;
+use Modules\Table\Tab;
 use Modules\Table\Table;
 use WeakMap;
 
@@ -41,7 +44,7 @@ class Invoices extends Table
             Columns\TextColumn::make('formatted_number', 'Invoice', toggleable: false)->mapAs(fn ($number, Invoice $invoice) => $number ?: 'Draft #'.$invoice->id)->url(fn (Invoice $invoice) => Gate::allows('view', $invoice) ? route('admin.invoices.index', ['invoice'=>$invoice->id]) : null)->searchable()->sortable(),
             Columns\TextColumn::make('customer_name', 'Customer')->searchable()->url(fn (Invoice $invoice) => $invoice->customer && Gate::allows('view', $invoice->customer) ? route('admin.customers.show', $invoice->customer_id) : null),
             Columns\DateColumn::make('invoice_date', 'Invoice date')->sortable(), Columns\DateColumn::make('due_date', 'Due date')->sortable(),
-            Columns\DateColumn::make('created_at', 'Created')->hidden()->sortable()->sortUsing(fn (Builder $query, \Modules\Table\Enums\SortDirection $direction) => $query->orderBy('created_at', $direction->value)->orderBy('id', $direction->value)),
+            Columns\DateColumn::make('created_at', 'Created')->hidden()->sortable()->sortUsing(fn (Builder $query, SortDirection $direction) => $query->orderBy('created_at', $direction->value)->orderBy('id', $direction->value)),
             Columns\TextColumn::make('currency', 'Currency'),
             Columns\TextColumn::make('total_minor', 'Total')->rightAligned()->cellClass('tabular-nums')->mapAs(fn ($minor, Invoice $invoice) => InvoiceCalculator::money((string) $minor, $invoice->currency_precision))->sortable(),
             Columns\TextColumn::make('balance', 'Balance')
@@ -53,7 +56,7 @@ class Invoices extends Table
                     $state = $settlement($invoice);
 
                     return match (true) {
-                        $invoice->lifecycle() === InvoiceStatus::Cancelled, $state['overdue'] => 'destructive',
+                        $invoice->lifecycle() === InvoiceStatus::Cancelled, $state['overdue']                              => 'destructive',
                         in_array($state['state'], [SettlementState::Paid->value, SettlementState::Settled->value], true)   => 'success',
                         in_array($state['state'], [SettlementState::Partial->value, SettlementState::Unpaid->value], true) => 'warning',
                         default                                                                                            => 'muted',
@@ -85,10 +88,22 @@ class Invoices extends Table
     public function tabs(): array
     {
         return [
-            \Modules\Table\Tab::make('all', 'All')->filters(['status'=>null])->icon('layout-grid')->countUsing(fn (Builder $q) => $q->count()),
-            \Modules\Table\Tab::make('draft', 'Drafts')->filters(['status'=>'draft'])->icon('file-pen-line')->countUsing(fn (Builder $q) => $q->where('status', 'draft')->count()),
-            \Modules\Table\Tab::make('issued', 'Issued')->filters(['status'=>'issued'])->icon('circle-check')->tone('info')->countUsing(fn (Builder $q) => $q->where('status', 'issued')->count()),
-            \Modules\Table\Tab::make('cancelled', 'Cancelled')->filters(['status'=>'cancelled'])->icon('circle-x')->tone('destructive')->countUsing(fn (Builder $q) => $q->where('status', 'cancelled')->count()),
+            Tab::make('all', 'All')->filters(['status'=>null])->icon('layout-grid'),
+            Tab::make('draft', 'Drafts')->filters(['status'=>'draft'])->icon('file-pen-line'),
+            Tab::make('issued', 'Issued')->filters(['status'=>'issued'])->icon('circle-check')->tone('info'),
+            Tab::make('cancelled', 'Cancelled')->filters(['status'=>'cancelled'])->icon('circle-x')->tone('destructive'),
+        ];
+    }
+
+    protected function tabCounts(Builder $query): array
+    {
+        $counts = $query->toBase()->select('status')->selectRaw('COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
+
+        return [
+            'all'       => (int) $counts->sum(),
+            'draft'     => (int) $counts->get(InvoiceStatus::Draft->value, 0),
+            'issued'    => (int) $counts->get(InvoiceStatus::Issued->value, 0),
+            'cancelled' => (int) $counts->get(InvoiceStatus::Cancelled->value, 0),
         ];
     }
 
@@ -100,7 +115,7 @@ class Invoices extends Table
             Action::make('Preview', id: 'invoice-preview', authorize: fn () => Gate::allows('view', new Invoice), hidden: fn (Invoice $invoice) => Gate::denies('view', $invoice), icon: 'eye'),
             Action::make('Full details', id: 'invoice-details', authorize: fn () => Gate::allows('view', new Invoice), hidden: fn (Invoice $invoice) => Gate::denies('view', $invoice), icon: 'arrow-right'),
             Action::make('Download PDF', id: 'invoice-pdf', authorize: fn () => Gate::allows('download', new Invoice), hidden: fn (Invoice $invoice) => Gate::denies('download', $invoice), icon: 'download'),
-            Action::make('Payment history', id: 'invoice-payments', authorize: fn () => Gate::allows('view', new \Modules\Billing\Models\Payment), hidden: fn (Invoice $invoice) => $invoice->lifecycle() === InvoiceStatus::Draft || Gate::denies('view', $invoice), icon: 'credit-card'),
+            Action::make('Payment history', id: 'invoice-payments', authorize: fn () => Gate::allows('view', new Payment), hidden: fn (Invoice $invoice) => $invoice->lifecycle() === InvoiceStatus::Draft || Gate::denies('view', $invoice), icon: 'credit-card'),
             Action::make('Email & sharing', id: 'invoice-sharing', authorize: fn () => Gate::allows('view', new Invoice), hidden: fn (Invoice $invoice) => $invoice->lifecycle() !== InvoiceStatus::Issued || (Gate::denies('send', $invoice) && Gate::denies('share', $invoice)), icon: 'mail'),
             Action::make('Edit invoice', id: 'invoice-edit', authorize: fn () => Gate::allows('update', new Invoice), hidden: fn (Invoice $invoice) => $invoice->lifecycle() === InvoiceStatus::Cancelled || Gate::denies('update', $invoice), icon: 'pencil'),
         ];

@@ -2,13 +2,7 @@ import { Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 export function ThemeToggle() {
-    const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-        // Initialize from DOM to avoid hydration mismatch
-        if (typeof window !== 'undefined') {
-            return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-        }
-        return 'light';
-    });
+    const [theme, setTheme] = useState<'light' | 'dark'>('light');
 
     // Sync state with DOM on mount and when class changes
     useEffect(() => {

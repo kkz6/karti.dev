@@ -1,17 +1,26 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Media\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Storage;
+use Modules\Media\Models\Media;
+use Modules\Media\Support\ResponsiveImages;
 
+/** @mixin Media */
 class MediaResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
         $fullFilename = $this->filename.'.'.$this->extension;
         $fullPath     = $this->directory ? $this->directory.'/'.$fullFilename : $fullFilename;
+
+        $url     = Storage::disk($this->disk)->url($fullPath);
+        $private = $this->disk === 'local' && config('filesystems.disks.local.visibility') !== 'public';
+        $preview = $private ? route('media.download', $this->id) : $url;
 
         return [
             'id'                => (string) $this->id,
@@ -35,13 +44,13 @@ class MediaResource extends JsonResource
             'is_image'          => $this->aggregate_type === 'image',
             'is_audio'          => $this->aggregate_type === 'audio',
             'is_video'          => $this->aggregate_type === 'video',
-            'url'               => Storage::disk($this->disk)->url($fullPath),
+            'url'               => $url,
             'thumbnail_url'     => $this->getThumbnailUrl(),
             'image_urls'        => $this->aggregate_type === 'image'
-                ? collect(app(\Modules\Media\Support\ResponsiveImages::class)->presets())
+                ? collect(app(ResponsiveImages::class)->presets())
                     ->mapWithKeys(fn ($preset) => [$preset['name'] => $this->resource->imageUrl($preset['name'])])->all()
                 : [],
-            'preview'        => $this->aggregate_type === 'image' ? Storage::disk($this->disk)->url($fullPath) : null,
+            'preview'        => $this->aggregate_type === 'image' ? $preview : null,
             'path'           => $fullPath,
             'formatted_size' => $this->getFormattedSize(),
             'dimensions'     => isset($this->custom_properties['width'], $this->custom_properties['height'])

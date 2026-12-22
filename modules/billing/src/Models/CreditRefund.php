@@ -1,9 +1,18 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+use Modules\Billing\Support\PaymentMethods;
 
+/**
+ * @property Carbon|null $reversed_at
+ * @property Carbon      $refund_date
+ */
 class CreditRefund extends Model
 {
     protected $table='billing_credit_refunds';
@@ -17,13 +26,14 @@ class CreditRefund extends Model
         static::creating(function (self $refund) {
             if (! $refund->payment_method_id) {
                 $method = PaymentMethod::where('name', $refund->method_label)->first()
-                    ?? \Modules\Billing\Support\PaymentMethods::resolve('imported', $refund->method_label, true);
+                    ?? PaymentMethods::resolve('imported', $refund->method_label, true);
                 $refund->payment_method_id = $method->id;
             }
         });
     }
 
-    public function paymentMethod(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    /** @return BelongsTo<PaymentMethod, $this> */
+    public function paymentMethod(): BelongsTo
     {
         return $this->belongsTo(PaymentMethod::class);
     }

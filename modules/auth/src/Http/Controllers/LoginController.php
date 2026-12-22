@@ -7,6 +7,7 @@ namespace Modules\Auth\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -28,7 +29,8 @@ class LoginController extends BaseController
     public function create(): Response
     {
         return Inertia::render('auth::login', [
-            'status' => session('status'),
+            'status'           => session('status'),
+            'canResetPassword' => Route::has('password.request'),
         ]);
     }
 

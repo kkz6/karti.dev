@@ -21,7 +21,7 @@ class ArticleRepository extends QueryableRepository implements ArticleRepository
 
     public function getPublished(): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->published()
             ->with(['category', 'tags'])
             ->latest('published_at')
@@ -30,7 +30,7 @@ class ArticleRepository extends QueryableRepository implements ArticleRepository
 
     public function getByCategory(int $categoryId): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->where('category_id', $categoryId)
             ->with(['category', 'tags'])
             ->latest('published_at')
@@ -39,7 +39,7 @@ class ArticleRepository extends QueryableRepository implements ArticleRepository
 
     public function getByStatus(string $status): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->where('status', $status)
             ->with(['category', 'tags'])
             ->latest('created_at')
@@ -48,7 +48,7 @@ class ArticleRepository extends QueryableRepository implements ArticleRepository
 
     public function getFeatured(): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->whereNotNull('featured_image')
             ->published()
             ->with(['category', 'tags'])
@@ -58,7 +58,7 @@ class ArticleRepository extends QueryableRepository implements ArticleRepository
 
     public function findBySlug(string $slug): ?Article
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->where('slug', $slug)
             ->with(['category', 'tags', 'user'])
             ->first();

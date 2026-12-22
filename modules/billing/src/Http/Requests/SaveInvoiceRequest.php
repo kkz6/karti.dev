@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Billing\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
@@ -22,7 +24,10 @@ class SaveInvoiceRequest extends FormRequest
 
     public function rules(): array
     {
-        $decimal = ['required', 'string', 'regex:/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,4})?$/'];
+        // HTTP preview and writes already batch these lookups in ValidateDraftReferences.
+        // Imports and issue reviews also reuse these rules outside the HTTP lifecycle.
+        $reference = fn (string $table): array => $this->route() ? ['nullable', 'integer', 'min:1'] : ['nullable', 'integer', 'min:1', Rule::exists($table, 'id')];
+        $decimal   = ['required', 'string', 'regex:/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,4})?$/'];
 
         $billing                                                    = ['billing_details' => ['sometimes', 'array:customer,seller'], 'billing_details.customer' => ['sometimes', 'array:display_name,legal_name,billing_address,billing_address_line_2,billing_city,billing_state,billing_postal_code,billing_country,tax_identifier,phone'], 'billing_details.seller' => ['sometimes', 'array:legal_name,address,address_line_2,city,state,postal_code,country,tax_identifier,email,phone']];
         $billing['billing_details.customer.display_name']           = ['required_with:billing_details.customer', 'string', 'max:255'];
@@ -60,13 +65,13 @@ class SaveInvoiceRequest extends FormRequest
             'correct_payment_currency'    => ['sometimes', 'boolean'],
             'items'                       => ['required', 'array', 'list', 'min:1', 'max:100'],
             'items.*.key'                 => ['required', 'uuid', 'distinct'],
-            'items.*.service_id'          => ['nullable', 'integer', Rule::exists('billing_services', 'id')],
+            'items.*.service_id'          => $reference('billing_services'),
             'items.*.description'         => ['required', 'string', 'max:1000'], 'items.*.additional_description' => ['nullable', 'string', 'max:10000'],
             'items.*.unit'                => ['nullable', 'string', 'max:50'],
             'items.*.quantity'            => ['required', 'string', 'regex:/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,4})?$/', 'numeric', 'gt:0'],
             'items.*.rate'                => $decimal,
             'items.*.taxes'               => ['present', 'array', 'list', 'max:10'],
-            'items.*.taxes.*.tax_rate_id' => ['nullable', 'integer', Rule::exists('billing_tax_rates', 'id')],
+            'items.*.taxes.*.tax_rate_id' => $reference('billing_tax_rates'),
             'items.*.taxes.*.name'        => ['required', 'string', 'max:100'],
             'items.*.taxes.*.percentage'  => ['required', 'string', 'regex:/^(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,4})?$/', 'numeric', 'between:0,100'],
         ];
@@ -77,6 +82,8 @@ class SaveInvoiceRequest extends FormRequest
         return [
             'customer_id'                              => 'customer',
             'items.*.description'                      => 'item description',
+            'items.*.service_id'                       => 'service',
+            'items.*.taxes.*.tax_rate_id'              => 'tax preset',
             'items.*.additional_description'           => 'item details',
             'items.*.quantity'                         => 'quantity',
             'items.*.rate'                             => 'unit price',

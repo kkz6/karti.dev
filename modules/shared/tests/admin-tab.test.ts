@@ -33,7 +33,8 @@ test('history restoration and independent records use their own URLs instead of 
         ['/admin/photography/india/edit', 'main'],
         ['/admin/photography/japan/edit?tab=seo', 'seo'],
         ['/admin/photography/japan/edit?tab=content', 'content'],
-    ]) assert.equal(readAdminTab(url, tabs, 'main'), expected);
+    ])
+        assert.equal(readAdminTab(url, tabs, 'main'), expected);
 });
 
 test('every active admin page tab uses the shared state-preserving hook', () => {
@@ -42,10 +43,8 @@ test('every active admin page tab uses the shared state-preserving hook', () => 
         '../../photography/resources/js/pages/createOrEdit.tsx',
         '../../blog/resources/js/components/ArticleForm.tsx',
         '../../blog/resources/js/components/TaxonomyForm.tsx',
-        '../../projects/resources/js/pages/create.tsx',
-        '../../projects/resources/js/pages/edit.tsx',
-        '../../speaking/resources/js/pages/create.tsx',
-        '../../speaking/resources/js/pages/edit.tsx',
+        '../../projects/resources/js/components/ProjectForm.tsx',
+        '../../speaking/resources/js/components/SpeakingEventForm.tsx',
         '../../../resources/js/pages/seo/google.tsx',
     ]) {
         const source = read(file);

@@ -6,9 +6,11 @@ namespace Modules\Media\Http\Controllers;
 
 use Illuminate\Contracts\Routing\ResponseFactory;
 use Illuminate\Foundation\Application;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Modules\Media\DTO\ImageEditorSaveData;
 use Modules\Media\Exceptions\MediaManagerException;
 use Modules\Media\Exceptions\MediaMoveException;
@@ -20,13 +22,18 @@ use Modules\Media\Exceptions\MediaUpload\FileSizeException;
 use Modules\Media\Exceptions\MediaUpload\ForbiddenException;
 use Modules\Media\Exceptions\MediaUpload\InvalidHashException;
 use Modules\Media\Exceptions\MediaUploadException;
+use Modules\Media\Http\Requests\MediaSelectionRequest;
 use Modules\Media\Http\Requests\MediaStoreRequest;
 use Modules\Media\Http\Requests\MediaUpdateRequest;
 use Modules\Media\Http\Resources\MediaResource;
 use Modules\Media\Models\Media;
+use Modules\Media\Support\MediaDirectories;
 use Modules\Media\Support\MediaManager;
 use Modules\Media\Support\MediaUploader;
+use Modules\Media\Support\MediaUsage;
+use Modules\Media\Support\PhotoMetadata;
 use Modules\Shared\Http\Controllers\BaseController;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MediaController extends BaseController
 {
@@ -46,9 +53,9 @@ class MediaController extends BaseController
     public function index(Request $request, string $path = '')
     {
         $valid = $request->validate([
-            'disk' => ['sometimes', 'string', \Illuminate\Validation\Rule::in(config('mediable.allowed_disks', ['public']))],
-            'sort' => ['sometimes', \Illuminate\Validation\Rule::in(['title', 'filename', 'size', 'created_at', 'updated_at'])],
-            'dir'  => ['sometimes', \Illuminate\Validation\Rule::in(['asc', 'desc'])],
+            'disk' => ['sometimes', 'string', Rule::in(config('mediable.allowed_disks', ['public']))],
+            'sort' => ['sometimes', Rule::in(['title', 'filename', 'size', 'created_at', 'updated_at'])],
+            'dir'  => ['sometimes', Rule::in(['asc', 'desc'])],
         ]);
         $disk = $valid['disk'] ?? config('mediable.default_disk');
         $path = $this->manager->verifyDirectory($path, $disk);
@@ -61,18 +68,11 @@ class MediaController extends BaseController
         $modified = Media::where('disk', $disk)->whereIn('directory', $subdirectories)
             ->selectRaw('directory, max(updated_at) as timestamp')
             ->groupBy('directory')
-            ->get()
-            ->map(function ($directory) {
-                return [
-                    'name'      => $directory->directory,
-                    'timestamp' => $directory->timestamp,
-                ];
-            });
-        foreach (array_diff($subdirectories, $modified->pluck('name')->toArray()) as $leftover) {
-            $modified[] = ['name' => $leftover, 'timestamp' => 'N/A'];
-        }
-
-        $subdirectories = $modified->sortBy('name')->values();
+            ->toBase()->pluck('timestamp', 'directory');
+        $subdirectories = collect($subdirectories)->sort()->values()->map(fn (string $directory) => [
+            'name'      => $directory,
+            'timestamp' => $modified->get($directory, 'N/A'),
+        ]);
 
         return response([
             'subdirectories' => $subdirectories,
@@ -101,7 +101,7 @@ class MediaController extends BaseController
         $media    = is_array($request->file) ? $request->file : [$request->file];
         $data     = collect($request->only(['title', 'alt', 'caption', 'credit']));
         $disk     = $request->validated('disk');
-        $path     = app(\Modules\Media\Support\MediaDirectories::class)->validate($disk, $request->path ?? '');
+        $path     = app(MediaDirectories::class)->validate($disk, $request->path ?? '');
         $response = [];
 
         try {
@@ -151,7 +151,7 @@ class MediaController extends BaseController
             return MediaResource::collection($media);
         }
 
-        if ($ids && is_string($ids)) {
+        if ($ids) {
             $idsArray = explode(',', $ids);
             $media    = Media::whereIn('id', $idsArray)->with('variants')->get();
 
@@ -160,7 +160,7 @@ class MediaController extends BaseController
 
         $media = Media::with('variants')->findOrFail($id);
         if (! $request->boolean('metadata_only')) {
-            app(\Modules\Media\Support\PhotoMetadata::class)->queue($media);
+            app(PhotoMetadata::class)->queue($media);
         }
 
         return new MediaResource($media);
@@ -202,7 +202,7 @@ class MediaController extends BaseController
      *
      * @param mixed $id
      */
-    public function destroy($id, \Modules\Media\Support\MediaUsage $usage)
+    public function destroy($id, MediaUsage $usage)
     {
         $media = Media::findOrFail($id);
         abort_unless($media->isOriginal(), 422, 'Generated previews are managed with their original file.');
@@ -211,28 +211,32 @@ class MediaController extends BaseController
             return response()->json(['message' => 'This file is still used. Replace or remove the listed references before deleting it.', 'assets' => [$result]], 409);
         }
 
-        return response($media->delete());
+        return response((string) $media->delete());
     }
 
-    public function usage(Request $request, \Modules\Media\Support\MediaUsage $usage)
+    public function usage(MediaSelectionRequest $request, MediaUsage $usage): JsonResponse
     {
-        $data = $request->validate(['media_ids' => ['required', 'array', 'min:1', 'max:100'], 'media_ids.*' => ['required', 'integer', 'distinct', 'exists:media,id']]);
-
-        return response()->json(['assets' => Media::whereIn('id', $data['media_ids'])->with('variants')->get()->map(fn ($media) => $usage->forMedia($media))]);
+        return response()->json(['assets' => array_values($usage->forBatch($request->selection()))]);
     }
 
-    public function deleteUnused(Request $request, \Modules\Media\Support\MediaUsage $usage)
+    public function deleteUnused(MediaSelectionRequest $request, MediaUsage $usage): JsonResponse
     {
-        $data  = $request->validate(['media_ids' => ['required', 'array', 'min:1', 'max:100'], 'media_ids.*' => ['required', 'integer', 'distinct', 'exists:media,id']]);
-        $files = Media::whereIn('id', $data['media_ids'])->with('variants')->get();
+        $files = $request->selection();
         abort_if($files->contains(fn ($file) => ! $file->isOriginal()), 422, 'Generated previews are managed with their original file.');
         $deleted = [];
         $kept    = [];
         $errors  = [];
+        // The preview may be stale. Recheck all files and isolate any failure before deleting.
+        try {
+            $results = $usage->forBatch($files);
+        } catch (\Throwable $exception) {
+            report($exception);
+            $results = [];
+        }
+
         foreach ($files as $file) {
-            // Recheck on submission: usage may have changed since the dialog opened.
             try {
-                $result = $usage->forMedia($file);
+                $result = $results[$file->id] ?? $usage->forMedia($file);
                 if ($result['usages']) {
                     $kept[] = $result;
 
@@ -249,26 +253,15 @@ class MediaController extends BaseController
         return response()->json(['deleted_ids' => $deleted, 'kept' => $kept, 'errors' => $errors]);
     }
 
-    /**
-     * Download media file
-     *
-     * @param mixed $id
-     */
-    public function download($id)
+    public function download(string $id): StreamedResponse
     {
         $media = Media::findOrFail($id);
+        $disk  = Storage::disk($media->disk);
         $path  = $media->getDiskPath();
 
-        if (! Storage::exists($path)) {
-            abort(404, 'File not found');
-        }
+        abort_unless($disk->exists($path), 404, 'File not found');
 
-        $filename = $media->filename.'.'.$media->extension;
-        $contents = Storage::get($path);
-
-        return response($contents)
-            ->header('Content-Type', $media->mime_type)
-            ->header('Content-Disposition', 'attachment; filename="'.$filename.'"');
+        return $disk->download($path, $media->basename, ['Content-Type' => $media->mime_type]);
     }
 
     /**
@@ -283,11 +276,11 @@ class MediaController extends BaseController
             'media_ids'   => 'required|array|min:1|max:100',
             'media_ids.*' => 'required|integer|distinct|exists:media,id',
             'destination' => 'required|string',
-            'disk'        => ['sometimes', 'string', \Illuminate\Validation\Rule::in(config('mediable.allowed_disks', ['public']))],
+            'disk'        => ['sometimes', 'string', Rule::in(config('mediable.allowed_disks', ['public']))],
         ]);
 
         $disk        = $request->input('disk', config('mediable.default_disk'));
-        $destination = app(\Modules\Media\Support\MediaDirectories::class)->validate($disk, $request->string('destination')->toString());
+        $destination = app(MediaDirectories::class)->validate($disk, $request->string('destination')->toString());
         $files       = Media::whereIn('id', $request->input('media_ids'))->get();
         $storage     = Storage::disk($disk);
         $targets     = [];
@@ -327,11 +320,11 @@ class MediaController extends BaseController
     public function folders(Request $request)
     {
         $request->validate([
-            'disk' => ['sometimes', 'string', \Illuminate\Validation\Rule::in(config('mediable.allowed_disks', ['public']))],
+            'disk' => ['sometimes', 'string', Rule::in(config('mediable.allowed_disks', ['public']))],
             'path' => 'nullable|string',
         ]);
         $disk    = $request->input('disk', config('mediable.default_disk'));
-        $path    = app(\Modules\Media\Support\MediaDirectories::class)->validate($disk, $request->input('path') ?? '');
+        $path    = app(MediaDirectories::class)->validate($disk, $request->input('path') ?? '');
         $folders = collect(Storage::disk($disk)->directories($path))
             ->reject(fn ($directory) => explode('/', $directory)[0] === 'conversions')
             ->sort()->values()->map(fn ($directory) => ['path' => $directory, 'title' => basename($directory)]);
@@ -355,7 +348,7 @@ class MediaController extends BaseController
             // Remove data URL prefix (e.g., "data:image/jpeg;base64,")
             $imageData = substr($imageData, strpos($imageData, ',') + 1);
         }
-        $decodedImage = base64_decode($imageData);
+        $decodedImage = base64_decode($imageData, strict: true);
 
         if ($decodedImage === false) {
             return response(['success' => false, 'message' => 'Invalid image data'], 400);
@@ -393,7 +386,7 @@ class MediaController extends BaseController
 
         // Keep edited copies beside their source, including on a non-default disk.
         $source = $saveData->assetId ? Media::findOrFail($saveData->assetId) : null;
-        $disk   = $source?->disk ?? config('mediable.default_disk');
+        $disk   = $source->disk ?? config('mediable.default_disk');
         $path   = trim($saveData->path ?? '', '/');
 
         // Verify directory exists if path is specified

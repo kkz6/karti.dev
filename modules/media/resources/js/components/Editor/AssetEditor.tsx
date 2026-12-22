@@ -13,8 +13,10 @@ import { FileIcon } from '../Icons';
 import { ActionButton, LoadingGraphic } from '../UI';
 import { AssetImagePreview } from '../UI/AssetImagePreview';
 import { FocalPointEditor } from './FocalPointEditor';
-import { ImageEditor } from './ImageEditor';
 import { PhotoDetails } from './PhotoDetails';
+
+// Cropper registers custom elements and needs a browser DOM.
+const ImageEditor = React.lazy(() => import('./ImageEditor').then(({ ImageEditor }) => ({ default: ImageEditor })));
 
 interface AssetEditorProps {
     assetId: string | null;
@@ -427,18 +429,20 @@ export const AssetEditor: React.FC<AssetEditorProps> = ({ assetId, isOpen, onClo
             )}
 
             {/* Image Editor */}
-            {asset && isImage && (
-                <ImageEditor
-                    asset={asset}
-                    isOpen={showImageEditor}
-                    onClose={() => setShowImageEditor(false)}
-                    onSaved={(updatedAsset) => {
-                        // Update the asset in the editor but DON'T close the ImageEditor
-                        // Let the ImageEditor handle its own state (reload with the saved image)
-                        setAsset(updatedAsset);
-                        if (onSaved) onSaved(updatedAsset);
-                    }}
-                />
+            {showImageEditor && asset && isImage && (
+                <React.Suspense fallback={null}>
+                    <ImageEditor
+                        asset={asset}
+                        isOpen={showImageEditor}
+                        onClose={() => setShowImageEditor(false)}
+                        onSaved={(updatedAsset) => {
+                            // Update the asset in the editor but DON'T close the ImageEditor
+                            // Let the ImageEditor handle its own state (reload with the saved image)
+                            setAsset(updatedAsset);
+                            if (onSaved) onSaved(updatedAsset);
+                        }}
+                    />
+                </React.Suspense>
             )}
 
             {/* Asset Deleter */}

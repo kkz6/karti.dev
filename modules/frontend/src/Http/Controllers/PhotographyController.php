@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Frontend\Http\Controllers;
 
 use Inertia\Inertia;
@@ -13,24 +15,6 @@ class PhotographyController extends BaseController
     public function __construct(
         private readonly PhotoServiceInterface $photoService
     ) {}
-
-    private function getSeoArray(SEOData $seoData): array
-    {
-        return [
-            'title'           => $seoData->title,
-            'description'     => $seoData->description,
-            'author'          => $seoData->author,
-            'image'           => $seoData->image ? url($seoData->image) : null,
-            'url'             => $seoData->url,
-            'type'            => $seoData->type,
-            'site_name'       => $seoData->site_name,
-            'twitter_card'    => $seoData->twitter_card,
-            'twitter_site'    => $seoData->twitter_site,
-            'twitter_creator' => $seoData->twitter_creator,
-            'robots'          => $seoData->robots,
-            'locale'          => $seoData->locale,
-        ];
-    }
 
     public function index(): Response
     {
@@ -65,15 +49,13 @@ class PhotographyController extends BaseController
 
         return Inertia::render('frontend::photography', [
             'photos' => $photos,
-            'seo'    => $this->getSeoArray($seoData),
+            'seo'    => $seoData->toPageProps(),
         ]);
     }
 
     public function show(string $slug): Response
     {
-        $photo = $this->photoService->getPublished()
-            ->where('slug', $slug)
-            ->first();
+        $photo = $this->photoService->findPublishedBySlug($slug);
 
         if (! $photo) {
             abort(404);
@@ -90,7 +72,6 @@ class PhotographyController extends BaseController
 
         // Get cover image URL if available
         $coverImageUrl = $photo->cover_image?->getUrl() ?? '';
-        $photoUrl      = url("/photography/{$photo->slug}");
 
         // Get SEO data from the photo model
         $seoData = $photo->getDynamicSEOData();
@@ -101,7 +82,7 @@ class PhotographyController extends BaseController
             'name'          => $seoData->title ?? $photo->title,
             'description'   => $seoData->description ?? $photo->excerpt,
             'image'         => $coverImageUrl ?: config('seo.image'),
-            'url'           => $photoUrl,
+            'url'           => $seoData->url,
             'datePublished' => $photo->published_at?->toISOString(),
             'dateModified'  => $photo->updated_at->toISOString(),
             'author'        => [
@@ -123,7 +104,7 @@ class PhotographyController extends BaseController
                 'images'      => $images,
                 'image_count' => count($images),
             ],
-            'seo'    => $this->getSeoArray($seoData),
+            'seo'    => $seoData->toPageProps(),
             'jsonLd' => $jsonLd,
         ]);
     }

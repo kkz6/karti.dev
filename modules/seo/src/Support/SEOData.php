@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Seo\Support;
 
 use Modules\Seo\SchemaCollection;
@@ -22,7 +24,7 @@ class SEOData
         public ?SchemaCollection $schema = null,
         public ?string $url = null,
     ) {
-        $this->schema = $schema ?? new SchemaCollection();
+        $this->schema = $schema ?? new SchemaCollection;
     }
 
     public static function defaults(): self
@@ -42,23 +44,35 @@ class SEOData
         );
     }
 
+    public function toPageProps(): array
+    {
+        return $this->metadata(image: $this->image ? url($this->image) : null);
+    }
+
     public function toArray(): array
     {
         return [
-            'title' => $this->title,
-            'description' => $this->description,
-            'author' => $this->author,
-            'image' => $this->image,
+            ...$this->metadata(image: $this->image),
             'canonical_url' => $this->canonical_url,
-            'robots' => $this->robots,
-            'type' => $this->type,
-            'locale' => $this->locale,
-            'site_name' => $this->site_name,
-            'twitter_card' => $this->twitter_card,
-            'twitter_site' => $this->twitter_site,
+            'schema'        => $this->schema?->toArray(),
+        ];
+    }
+
+    private function metadata(?string $image): array
+    {
+        return [
+            'title'           => $this->title,
+            'description'     => $this->description,
+            'author'          => $this->author,
+            'image'           => $image,
+            'url'             => $this->url,
+            'type'            => $this->type,
+            'site_name'       => $this->site_name,
+            'twitter_card'    => $this->twitter_card,
+            'twitter_site'    => $this->twitter_site,
             'twitter_creator' => $this->twitter_creator,
-            'schema' => $this->schema?->toArray(),
-            'url' => $this->url,
+            'robots'          => $this->robots,
+            'locale'          => $this->locale,
         ];
     }
 }

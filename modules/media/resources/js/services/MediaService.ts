@@ -64,7 +64,7 @@ export class MediaService {
 
     constructor(baseUrl: string = '/admin/media') {
         this.baseUrl = baseUrl;
-        this.setupAxiosDefaults();
+        if (typeof document !== 'undefined') this.setupAxiosDefaults();
     }
 
     private setupAxiosDefaults(): void {

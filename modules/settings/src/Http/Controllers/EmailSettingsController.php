@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Settings\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
@@ -25,7 +27,7 @@ class EmailSettingsController
             'emailSettings'      => Arr::except($settings->toArray(), ['password', 'resend_api_key']),
             'passwordConfigured' => $settings->password !== '',
             'apiKeyConfigured'   => $settings->resend_api_key !== '',
-            'environmentMailer'  => (string) $request->attributes->get('environment_mailer', config('mail.default')),
+            'environmentMailer'  => (string) config('mail.default'),
             'testRecipient'      => (string) $request->user()->email,
         ]);
     }
@@ -72,7 +74,7 @@ class EmailSettingsController
         }
 
         try {
-            $configuration->run(fn () => Mail::to($request->validated('recipient'))->send(
+            $configuration->runWith($settings, fn () => Mail::to($request->validated('recipient'))->send(
                 new EmailDeliveryTest($settings->provider)
             ));
         } catch (Throwable $exception) {

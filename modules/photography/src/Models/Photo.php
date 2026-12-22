@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Photography\Models;
 
 use Illuminate\Database\Eloquent\Model;
@@ -83,6 +85,11 @@ class Photo extends Model
         }
 
         return Str::limit(strip_tags($this->description), 160);
+    }
+
+    public function getCanonicalUrl(): string
+    {
+        return route('photography.show', ['slug' => $this->slug]);
     }
 
     public function getRouteKeyName(): string

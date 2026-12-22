@@ -1,17 +1,19 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Blog\Http\Controllers;
 
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
+use Modules\Analytics\Services\ContentTraffic;
+use Modules\Blog\Actions\SaveArticle;
 use Modules\Blog\DTO\ArticleData;
 use Modules\Blog\Interfaces\ArticleServiceInterface;
 use Modules\Blog\Interfaces\CategoryServiceInterface;
 use Modules\Blog\Interfaces\TagServiceInterface;
-use Modules\Blog\Models\Article;
 use Modules\Blog\Models\Category;
 use Modules\Blog\Models\Tag;
 use Modules\Blog\Tables\Articles;
@@ -35,7 +37,7 @@ class BlogController extends BaseController
 
         return Inertia::render('blog::index', [
             'articles'     => Articles::make(),
-            'localTraffic' => app(\Modules\Analytics\Services\ContentTraffic::class)->forPage('/articles', 'Articles page'),
+            'localTraffic' => app(ContentTraffic::class)->forPage('/articles', 'Articles page'),
             'categories'   => $categories,
             'tags'         => $tags,
             'filters'      => $request->only(['search', 'category', 'status']),
@@ -59,37 +61,9 @@ class BlogController extends BaseController
     /**
      * Store a newly created article in storage.
      */
-    public function store(ArticleData $dto): RedirectResponse
+    public function store(ArticleData $dto, Request $request, SaveArticle $save): RedirectResponse
     {
-        // Process featured image from asset field - store the ID
-        $featuredImageData = $dto->featured_image ?? [];
-        $featuredImageId   = null;
-
-        if (! empty($featuredImageData) && is_array($featuredImageData)) {
-            // The field passes an array of IDs as strings
-            $firstAssetId = $featuredImageData[0] ?? null;
-            if ($firstAssetId) {
-                $featuredImageId = is_numeric($firstAssetId) ? (int) $firstAssetId : $firstAssetId;
-            }
-        }
-
-        $article = $this->articleService->create([
-            ...$dto->except('seo')->toArray(),
-            'featured_image' => $featuredImageId,
-            'user_id'        => Auth::id(),
-            'published_at'   => $dto->status === 'published'
-                ? ($dto->published_at ?? now())
-                : null,
-        ]);
-
-        if (! empty($dto->tags)) {
-            $article->tags()->sync($dto->tags);
-        }
-
-        // Update SEO data if provided
-        if ($dto->seo) {
-            $article->updateSeo($dto->seo);
-        }
+        $article = $save->handle($dto, $request->user());
 
         return redirect()
             ->route('admin.blog.edit', $article->id)
@@ -98,8 +72,6 @@ class BlogController extends BaseController
 
     /**
      * Show the form for editing the specified article.
-     *
-     * @param mixed $article
      */
     public function edit(int|string $article): Response
     {
@@ -110,7 +82,7 @@ class BlogController extends BaseController
         $tags       = $this->tagService->all(['id', 'name', 'slug']);
 
         return Inertia::render('blog::edit', [
-            'localTraffic' => app(\Modules\Analytics\Services\ContentTraffic::class)->forContent('article', $article),
+            'localTraffic' => app(ContentTraffic::class)->forContent('article', $article),
             'article'      => $article,
             'categories'   => $categories,
             'tags'         => $tags,
@@ -120,48 +92,12 @@ class BlogController extends BaseController
     /**
      * Update the specified article in storage.
      */
-    public function update(ArticleData $dto, string $article): RedirectResponse
+    public function update(ArticleData $dto, Request $request, SaveArticle $save, string $article): RedirectResponse
     {
-        // Process featured image from asset field - store the ID
-        $featuredImageData = $dto->featured_image ?? [];
-        $featuredImageId   = null;
-
-        if (! empty($featuredImageData) && is_array($featuredImageData)) {
-            // The field passes an array of IDs as strings
-            $firstAssetId = $featuredImageData[0] ?? null;
-            if ($firstAssetId) {
-                $featuredImageId = is_numeric($firstAssetId) ? (int) $firstAssetId : $firstAssetId;
-            }
-        }
-
-        // Try to find by slug first, then by ID
-        if (! is_numeric($article)) {
-            $articleData = $this->articleService->findBySlugOrFail($article);
-            $articleId   = $articleData->id;
-        } else {
-            $articleData = $this->articleService->findOrFail($article);
-            $articleId   = $article;
-        }
-
-        $this->articleService->update($articleId, [
-            ...$dto->except('tags', 'meta_title', 'meta_description', 'article_id', 'seo')->toArray(),
-            'featured_image' => $featuredImageId,
-            'published_at'   => $dto->status === 'published'
-                ? ($dto->published_at ?? now())
-                : null,
-        ]);
-
-        if ($dto->tags !== null) {
-            $articleData->tags()->sync($dto->tags);
-        }
-
-        // Update SEO data if provided
-        if ($dto->seo) {
-            $articleData->updateSeo($dto->seo);
-        }
+        $saved = $save->handle($dto, $request->user(), identifier: $article);
 
         return redirect()
-            ->route('admin.blog.edit', $articleId)
+            ->route('admin.blog.edit', $saved->id)
             ->with('success', 'Article updated successfully.');
     }
 
@@ -171,7 +107,7 @@ class BlogController extends BaseController
     public function destroy(string $article): RedirectResponse
     {
         $article = $this->articleService->findOrFail($article);
-        $this->articleService->delete($article->id);
+        $this->articleService->delete($article->getKey());
 
         return redirect()
             ->route('admin.blog.index')

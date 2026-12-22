@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Profile\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -52,11 +54,13 @@ class WorkExperience extends Model
         return $query->orderBy('sort_order')->orderBy('start_date', 'desc');
     }
 
+    public function endLabel(string $format): string
+    {
+        return $this->current ? 'Present' : ($this->end_date?->format($format) ?? 'Unknown');
+    }
+
     public function getDurationAttribute(): string
     {
-        $start = $this->start_date->format('M Y');
-        $end   = $this->current ? 'Present' : $this->end_date->format('M Y');
-
-        return "{$start} - {$end}";
+        return $this->start_date->format('M Y').' - '.$this->endLabel('M Y');
     }
 }

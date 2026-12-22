@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Modules\Seo\SchemaCollection;
 use Modules\Seo\Support\SEOData;
 
@@ -87,7 +89,7 @@ test('SEOData can be converted to array', function () {
 });
 
 test('SEOData handles null values correctly', function () {
-    $seoData = new SEOData();
+    $seoData = new SEOData;
 
     expect($seoData->title)->toBeNull();
     expect($seoData->description)->toBeNull();
@@ -95,3 +97,24 @@ test('SEOData handles null values correctly', function () {
     expect($seoData->image)->toBeNull();
     expect($seoData->url)->toBeNull();
 });
+
+it('formats the page image while keeping the raw data and schema intact', function (?string $image, ?string $expected): void {
+    $data = new SEOData(
+        image: $image,
+        canonical_url: 'https://example.test/original',
+        url: 'https://example.test/page',
+    );
+
+    expect($data->toPageProps())->toHaveKeys(['title', 'description', 'author', 'type', 'site_name', 'twitter_card', 'twitter_site', 'twitter_creator', 'robots', 'locale'])
+        ->toMatchArray(['image' => $expected, 'url' => 'https://example.test/page'])
+        ->not->toHaveKey('schema')
+        ->not->toHaveKey('canonical_url');
+    expect($data->toArray())->toMatchArray([
+        'image'         => $image,
+        'canonical_url' => 'https://example.test/original',
+        'schema'        => $data->schema->toArray(),
+    ]);
+})->with([
+    [null, null],
+    ['https://cdn.example.test/cover.jpg', 'https://cdn.example.test/cover.jpg'],
+]);

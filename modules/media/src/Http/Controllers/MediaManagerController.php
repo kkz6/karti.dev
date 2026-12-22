@@ -1,15 +1,24 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Media\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use League\Flysystem\FilesystemException;
 use Modules\Media\Exceptions\MediaManagerException;
+use Modules\Media\Exceptions\MediaMoveException;
 use Modules\Media\Models\Media;
+use Modules\Media\Support\MediaDirectories;
 use Modules\Media\Support\MediaManager;
+use Modules\Media\Support\MediaUsage;
 
 readonly class MediaManagerController
 {
@@ -29,7 +38,7 @@ readonly class MediaManagerController
     {
         $data     = $request->validate([
             'path' => ['required', 'string', 'max:1024'],
-            'disk' => ['sometimes', 'string', \Illuminate\Validation\Rule::in(config('mediable.allowed_disks', ['public']))],
+            'disk' => ['sometimes', 'string', Rule::in(config('mediable.allowed_disks', ['public']))],
         ]);
         $path     = trim($data['path'], '/');
         $segments = explode('/', $path);
@@ -41,11 +50,11 @@ readonly class MediaManagerController
         $disk    = $data['disk'] ?? config('mediable.default_disk');
         $storage = Storage::disk($disk);
         $parent  = dirname($path) === '.' ? '' : dirname($path);
-        app(\Modules\Media\Support\MediaDirectories::class)->validate($disk, $parent);
+        app(MediaDirectories::class)->validate($disk, $parent);
         abort_if($storage->exists($path), 409, 'A file or folder with this name already exists here.');
         try {
             $created = $storage->makeDirectory($path) && $storage->directoryExists($path);
-        } catch (\League\Flysystem\FilesystemException $exception) {
+        } catch (FilesystemException $exception) {
             report($exception);
             $created = false;
         }
@@ -66,7 +75,7 @@ readonly class MediaManagerController
      * containing folder's name as substrings for those folders, the action of moving will also rename those subfolders
      * resulting faulty move results
      **
-     * @throws MediaManagerException|\Modules\Media\Exceptions\MediaMoveException
+     * @throws MediaManagerException|MediaMoveException
      */
     public function update(Request $request)
     {
@@ -132,30 +141,45 @@ readonly class MediaManagerController
     /**
      * Delete the specified folder from the disk, along with its entries in Media
      *
-     * @return \Illuminate\Contracts\Routing\ResponseFactory|\Illuminate\Http\Response
-     *
      * @throws MediaManagerException
      */
-    public function destroy(Request $request)
+    public function destroy(Request $request): JsonResponse|Response
     {
         $request->validate(['path' => ['required', 'string']]);
         $disk = config('mediable.default_disk');
-        $path = app(\Modules\Media\Support\MediaDirectories::class)->validate($disk, $request->path);
+        $path = app(MediaDirectories::class)->validate($disk, $request->path);
         abort_if($path === '', 422, 'The media library root cannot be deleted.');
         $parent = dirname($path) === '.' ? '/' : dirname($path);
         $files  = Media::where('disk', $disk)->where(function (Builder $q) use ($path) {
             $q->where('directory', $path);
             $q->orWhereRaw("directory LIKE ? ESCAPE '!'", [str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $path).'/%']);
-        })->with('variants')->get();
-        $usage = app(\Modules\Media\Support\MediaUsage::class);
-        foreach ($files as $file) {
-            if ($usage->forMedia($file)['usages']) {
-                return response()->json(['message' => 'This folder contains files that are still in use. Open the folder and delete unused files, or remove their references first.'], 409);
+        });
+        $usage = app(MediaUsage::class);
+
+        // Check the complete folder before the first delete. Only remove checked entries.
+        $checked = [];
+        $safe    = (clone $files)->with('variants')->chunkById(100, function ($batch) use ($usage, &$checked) {
+            foreach ($usage->forBatch($batch) as $file) {
+                if ($file['usages']) {
+                    return false;
+                }
+                $checked[] = $file['id'];
+            }
+
+            return true;
+        });
+        if (! $safe) {
+            return response()->json(['message' => 'This folder contains files that are still in use. Open the folder and delete unused files, or remove their references first.'], 409);
+        }
+
+        // Model events remove generated previews and URL history too.
+        foreach (array_chunk($checked, 100) as $ids) {
+            foreach ((clone $files)->whereKey($ids)->get() as $file) {
+                $file->delete();
             }
         }
-        // Model events remove generated previews and URL history too.
-        foreach ($files as $file) {
-            $file->delete();
+        if ($files->exists()) {
+            return response()->json(['message' => 'The folder contents changed. Review the remaining files before deleting the folder.'], 409);
         }
         Storage::disk($disk)->deleteDirectory($path);
         $this->invalidateFolderCache($path);

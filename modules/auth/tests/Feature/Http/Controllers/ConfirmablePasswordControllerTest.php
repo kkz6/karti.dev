@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Auth\Models\User;
 
@@ -34,7 +36,7 @@ test('password is not confirmed with incorrect password', function () {
         'password' => 'wrong-password',
     ]);
 
-    $response->assertSessionHasErrors('password');
+    $response->assertSessionHasErrors(['password' => 'The password is incorrect.']);
 });
 
 test('password confirmation status can be checked', function () {

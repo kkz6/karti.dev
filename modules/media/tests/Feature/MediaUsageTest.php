@@ -1,8 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Modules\Auth\Models\User;
+use Modules\Billing\Actions\SaveInvoiceDraft;
+use Modules\Billing\Models\Customer;
+use Modules\Billing\Settings\BillingSettings;
 use Modules\Blog\Database\Factories\ArticleFactory;
 use Modules\Media\Models\Media;
 use Modules\Media\Models\MediaUrlHistory;
@@ -117,6 +124,7 @@ it('keeps files when usage checking fails and reports successful deletions separ
     $failed = deletableMedia('failed');
     $unused = deletableMedia('unused');
     $this->mock(MediaUsage::class, function ($mock) use ($failed, $unused) {
+        $mock->shouldReceive('forBatch')->once()->andThrow(new RuntimeException('Batch unavailable'));
         $mock->shouldReceive('forMedia')->withArgs(fn ($file) => $file->id === $failed->id)->andThrow(new RuntimeException('Usage check unavailable'));
         $mock->shouldReceive('forMedia')->withArgs(fn ($file) => $file->id === $unused->id)->andReturn(['id' => (string) $unused->id, 'title' => 'Unused', 'usages' => []]);
     });
@@ -126,8 +134,11 @@ it('keeps files when usage checking fails and reports successful deletions separ
     expect($failed->fresh())->not->toBeNull();
 });
 
-it('blocks a folder containing used media before deleting any file', function () {
+it('checks the last batch of a folder before deleting any file', function () {
     $unused = deletableMedia('unused');
+    foreach (range(1, 99) as $index) {
+        deletableMedia('batch-'.$index);
+    }
     $used   = deletableMedia('used', 'delete_test/nested');
     ArticleFactory::new()->create(['featured_image' => $used->id]);
     $this->deleteJson(route('media-manager.destroy'), ['path' => 'delete_test'])->assertConflict();
@@ -157,4 +168,105 @@ it('validates delete targets and requires authentication for usage and bulk dele
     auth()->logout();
     $this->getJson(route('media.usage', ['media_ids' => [$media->id]]))->assertUnauthorized();
     $this->postJson(route('media.delete-unused'), ['media_ids' => [$media->id]])->assertUnauthorized();
+});
+
+it('checks one or one hundred selected files without adding a query per file', function () {
+    $ids     = collect(range(1, 100))->map(fn ($i) => deletableMedia('sample-'.$i)->id)->all();
+    $measure = function (array $selection): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $response = $this->getJson(route('media.usage', ['media_ids' => $selection]))
+                ->assertOk()->assertJsonCount(count($selection), 'assets');
+            $count = count(DB::getQueryLog());
+            foreach ($response->json('assets') as $asset) {
+                expect($asset['usages'])->toBeEmpty();
+            }
+
+            return $count;
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+    };
+
+    $measure([$ids[0]]);
+    $one = $measure([$ids[0]]);
+    $all = $measure($ids);
+    expect($all)->toBe($one);
+});
+
+it('assigns mixed references to the right files across content chunks and rejects stale selections', function () {
+    $first     = deletableMedia('first');
+    $second    = deletableMedia('second');
+    $unrelated = deletableMedia('other');
+    $alias     = '/storage/old/cover.jpg';
+    MediaUrlHistory::create(['media_id' => $first->id, 'path' => $alias, 'path_hash' => hash('sha256', $alias)]);
+    $variant = deletableMedia('thumb', 'conversions/'.$second->id);
+    $variant->forceFill(['original_media_id' => $second->id, 'variant_name' => 'thumb'])->saveQuietly();
+    $gallery = Photo::create(['title' => 'Archived', 'slug' => 'archived']);
+    $gallery->attachMedia($second->id, 'cover');
+    $gallery->delete();
+    DB::table('articles')->insert(array_map(fn ($i) => ['title' => 'Old', 'slug' => 'old-'.$i, 'content' => 'Old'], range(1, 100)));
+    $article = ArticleFactory::new()->create([
+        'content'        => '<img src="'.$alias.'"><img src="'.$first->getUrl().'"><img src="'.$variant->getUrl().'">',
+        'featured_image' => $second->id,
+    ]);
+    $article->seo()->create(['schema' => ['image' => ['url' => '/media/images/'.$first->id.'/card?signature=value']]]);
+
+    $ids    = [$first->id, $second->id, $unrelated->id];
+    $assets = collect($this->getJson(route('media.usage', ['media_ids' => $ids]))->assertOk()->json('assets'))->keyBy('id');
+    expect(array_column($assets[$first->id]['usages'], 'field'))->toEqualCanonicalizing(['Content', 'Schema'])
+        ->and(array_column($assets[$second->id]['usages'], 'field'))->toEqualCanonicalizing(['Content', 'Cover', 'Featured image'])
+        ->and($assets[$second->id]['usages'][0]['type'])->toBe('Gallery (trash)')
+        ->and($assets[$second->id]['usages'][0]['url'])->toBeNull()
+        ->and($assets[$unrelated->id]['usages'])->toBeEmpty();
+
+    $this->postJson(route('media.delete-unused'), ['media_ids' => [...$ids, 999999]])->assertUnprocessable();
+    expect($unrelated->fresh())->not->toBeNull();
+    $this->postJson(route('media.delete-unused'), ['media_ids' => $ids])
+        ->assertOk()->assertJsonCount(2, 'kept')->assertJsonPath('deleted_ids', [(string) $unrelated->id]);
+});
+
+it('protects historical invoice logos separately from current branding and signatures', function () {
+    $original  = deletableMedia('old-logo');
+    $next      = deletableMedia('current-logo');
+    $signature = deletableMedia('signature');
+    $settings  = app(BillingSettings::class);
+    $settings->fill(['logo_media_id' => $original->id])->save();
+    $invoice = app(SaveInvoiceDraft::class)->handle([
+        'customer_id'  => Customer::factory()->create()->id,
+        'invoice_date' => '2026-01-01', 'currency' => 'INR', 'discount_mode' => 'none', 'discount_value' => '0',
+        'items'        => [['key' => (string) Str::uuid(), 'description' => 'Work', 'unit' => 'hour', 'quantity' => '1', 'rate' => '100', 'taxes' => []]],
+    ]);
+    $settings->fill(['logo_media_id' => $next->id, 'signature_media_id' => $signature->id])->save();
+
+    $response = $this->postJson(route('media.delete-unused'), ['media_ids' => [$original->id, $next->id, $signature->id]])
+        ->assertOk()->assertJsonCount(3, 'kept')->assertJsonPath('deleted_ids', []);
+    $kept = collect($response->json('kept'))->keyBy('id');
+    expect($kept[$original->id]['usages'][0]['url'])->toBe(route('admin.invoices.show', $invoice))
+        ->and($kept[$next->id]['usages'][0]['field'])->toBe('Logo')
+        ->and($kept[$signature->id]['usages'][0]['field'])->toBe('Signature');
+});
+
+it('streams the original download from its own disk even if another disk has the same path', function () {
+    Storage::fake('local');
+    config(['filesystems.default' => 'local']);
+    $media = deletableMedia('asset');
+    Storage::disk('local')->put($media->getDiskPath(), 'other');
+    $url      = route('media.download', $media->id);
+    $response = $this->get($url)->assertOk()->assertDownload('asset.jpg')->assertHeader('Content-Type', 'image/jpeg');
+    expect($response->streamedContent())->toBe('original-asset');
+
+    Storage::disk('public')->delete($media->getDiskPath());
+    $this->get($url)->assertNotFound();
+});
+
+it('protects referenced files with names that start with another complete filename', function () {
+    $short = deletableMedia('group');
+    $long  = deletableMedia('group.jpg extra');
+    ArticleFactory::new()->create(['content' => '<img src="'.rawurldecode($long->getUrl()).'">']);
+    $this->postJson(route('media.delete-unused'), ['media_ids' => [$short->id, $long->id]])
+        ->assertOk()->assertJsonPath('kept.0.id', (string) $long->id);
+    Storage::disk('public')->assertExists($long->getDiskPath());
 });

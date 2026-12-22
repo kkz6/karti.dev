@@ -22,7 +22,7 @@ class PhotoRepository extends QueryableRepository implements PhotoRepositoryInte
 
     public function getPaginatedWithFilters(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
-        $query = $this->model->newQuery();
+        $query = clone $this->model;
 
         // Apply search filter
         if (! empty($filters['search'])) {
@@ -56,26 +56,37 @@ class PhotoRepository extends QueryableRepository implements PhotoRepositoryInte
 
     public function getPublished(): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->with(['media.variants', 'categories'])
             ->published()
             ->ordered()
             ->get();
     }
 
-    public function getFeatured(): Collection
+    public function getFeatured(?int $limit = null): Collection
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->featured()
             ->published()
             ->ordered()
+            ->when($limit !== null, fn ($query) => $query->limit($limit))
+            ->with('media.variants')
             ->get();
+    }
+
+    public function findPublishedBySlug(string $slug): ?Photo
+    {
+        return (clone $this->model)
+            ->published()
+            ->where('slug', $slug)
+            ->with(['media.variants', 'categories', 'seo'])
+            ->first();
     }
 
     public function updateSortOrder(array $photoIds): bool
     {
         foreach ($photoIds as $index => $photoId) {
-            $this->model->newQuery()
+            (clone $this->model)
                 ->where('id', $photoId)
                 ->update(['sort_order' => $index + 1]);
         }
@@ -92,7 +103,7 @@ class PhotoRepository extends QueryableRepository implements PhotoRepositoryInte
 
     public function findBySlug(string $slug): ?Photo
     {
-        return $this->model->newQuery()
+        return (clone $this->model)
             ->where('slug', $slug)
             ->with('categories')
             ->first();

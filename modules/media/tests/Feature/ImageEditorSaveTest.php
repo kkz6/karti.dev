@@ -57,3 +57,10 @@ test('saving an edited copy preserves the original file', function () {
         ->and(Storage::disk('public')->get('logo.png'))->toBe($this->original)
         ->and(Storage::disk('public')->get('logo_copy.png'))->toBe($this->edited);
 });
+
+test('invalid base64 data does not replace the original image', function () {
+    $this->postJson(route('media.image-editor.save'), [...$this->payload, 'data' => 'data:image/png;base64,%%%'])
+        ->assertStatus(400)->assertJsonPath('success', false);
+    expect(Storage::disk('public')->get('logo.png'))->toBe($this->original)
+        ->and($this->media->fresh()->size)->toBe(strlen($this->original));
+});

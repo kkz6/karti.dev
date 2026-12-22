@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Modules\Settings\Http\Middleware;
 
 use Closure;
@@ -13,8 +15,6 @@ class ApplyEmailSettings
 
     public function handle(Request $request, Closure $next): Response
     {
-        $request->attributes->set('environment_mailer', config('mail.default'));
-
         return $this->configuration->run(fn () => $next($request), $request->attributes->get('settings.table_exists'));
     }
 }

@@ -7,6 +7,7 @@ import { Button } from '@shared/components/ui/button';
 import { Checkbox } from '@shared/components/ui/checkbox';
 import { Input } from '@shared/components/ui/input';
 import { Label } from '@shared/components/ui/label';
+import { useHydrated } from '@shared/hooks/use-hydrated';
 import AuthLayout from '@shared/layouts/auth-layout';
 import { Fingerprint, LoaderCircle } from 'lucide-react';
 import type { FormEvent } from 'react';
@@ -14,7 +15,7 @@ import type { FormEvent } from 'react';
 type LoginForm = { email: string; password: string; remember: boolean };
 export default function Login({ canResetPassword }: { status?: string; canResetPassword: boolean }) {
     const { data, setData, post, processing, errors, reset } = useForm<LoginForm>({ email: '', password: '', remember: false });
-    const supported = canUsePasskeys();
+    const supported = useHydrated() && canUsePasskeys();
     const { isLoading: passkeyLoading, error: passkeyError, authenticateUser } = usePasskeyAuth();
     const submit = (event: FormEvent) => {
         event.preventDefault();
